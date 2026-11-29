@@ -24,7 +24,7 @@ The build pipeline:
    NIST OSCAL catalog in `data/NIST_SP-800-53_rev5_catalog.xml`. The full Rev5
    control reference is generated directly from every family and control in
    that catalog.
-5. Generates the versioned JSON downloads and index under `../src/sources/latest/` with `scripts/build-sources.ts`. The script reads the consolidated JSON and the matching version entry from `rules/CHANGELOG.yml`. Run `bun run scripts/build-sources.ts` to regenerate just these files.
+5. Generates the download page at `../src/sources/rules.md` with `scripts/build-sources.ts`. The page links to stable filenames in `../src/sources/latest/` and includes release notes from `rules/CHANGELOG.yml`. The script also writes versioned JSON copies under `../src/sources/<version>/` and updates the version in the Latest Rules navigation label. Run `bun run scripts/build-sources.ts` to regenerate the page and downloads.
 6. Runs Zensical with `../zensical.toml`.
 7. Writes static output to `../html`.
 

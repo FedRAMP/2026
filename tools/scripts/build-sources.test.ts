@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildSources } from "./build-sources";
@@ -35,6 +35,9 @@ test("each download contains the complete effective source records for its frame
   const temp = await mkdtemp(path.join(tmpdir(), "fedramp-downloads-"));
   try {
     config.paths.src = temp;
+    const navigation = path.join(temp, "zensical.toml");
+    await copyFile(resolveToolPath(config.paths.zensicalConfig), navigation);
+    config.paths.zensicalConfig = navigation;
     const raw = await readFile(resolveToolPath(config.paths.rulesFile), "utf8");
     const source: RulesDocument = JSON.parse(raw);
     const version = source.info!.version!;
@@ -43,17 +46,17 @@ test("each download contains the complete effective source records for its frame
     const read = (name: string) => readFile(path.join(out, name), "utf8");
     const datasets = ["consolidated-rules", "definitions"];
     const names = await readdir(out);
-    const index = await read("index.md");
+    const index = await readFile(path.join(temp, "sources/rules.md"), "utf8");
     for (const name of names.filter((name) => name.endsWith(".json"))) {
-      expect(index).toContain(`](${name})`);
+      expect(index).toContain(`](latest/${name})`);
     }
-    expect(await read("fedramp-consolidated-rules-min.json")).toBe(await read(`fedramp-consolidated-rules-${version}-min.json`));
+
     for (const name of names.filter((name) => name.endsWith(".json") && !name.endsWith("-min.json"))) {
       expect(await read(name.replace(/\.json$/, "-min.json"))).toBe(JSON.stringify(JSON.parse(await read(name))));
     }
-    expect(await read(`fedramp-consolidated-rules-${version}.json`)).toBe(raw);
+    expect(await read(`fedramp-consolidated-rules.json`)).toBe(raw);
     expect(
-      JSON.parse(await read(`fedramp-definitions-${version}.json`)).FRD,
+      JSON.parse(await read(`fedramp-definitions.json`)).FRD,
     ).toEqual(source.FRD);
     const all = records(source.FRR);
     const keyed = (entries: typeof all) =>
@@ -68,7 +71,7 @@ test("each download contains the complete effective source records for its frame
         datasets.push(`providers-${type}-class-${key}-rules`);
         const file: RulesDocument = JSON.parse(
           await read(
-            `fedramp-providers-${type}-class-${key}-rules-${version}.json`,
+            `fedramp-providers-${type}-class-${key}-rules.json`,
           ),
         );
         expect(Object.keys(file).sort()).toEqual(
@@ -137,10 +140,15 @@ test("each download contains the complete effective source records for its frame
       }
     }
     const expectedNames = datasets.flatMap((dataset) => [
-      `fedramp-${dataset}-${version}.json`,
-      `fedramp-${dataset}-${version}-min.json`,
+      `fedramp-${dataset}.json`,
+      `fedramp-${dataset}-min.json`,
     ]);
-    expect(names.sort()).toEqual([...expectedNames, "fedramp-consolidated-rules-min.json", "index.md"].sort());
+    expect(names.sort()).toEqual(expectedNames.sort());
+    expect(await readdir(path.join(temp, "sources")).then(names => names.filter(name => name.endsWith(".md")))).toEqual(["rules.md"]);
+    for (const name of expectedNames) {
+      const pinned = name.replace(/(-min)?\.json$/, `-${version}$1.json`);
+      expect(await readFile(path.join(temp, "sources", version, pinned), "utf8")).toBe(await read(name));
+    }
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
@@ -151,6 +159,9 @@ test("force never filters exports, and regeneration preserves the last successfu
   const temp = await mkdtemp(path.join(tmpdir(), "fedramp-release-"));
   try {
     config.paths.src = temp;
+    const navigation = path.join(temp, "zensical.toml");
+    await copyFile(resolveToolPath(config.paths.zensicalConfig), navigation);
+    config.paths.zensicalConfig = navigation;
     config.paths.rulesFile = path.join(temp, "rules.json");
     const yaml = path.join(temp, "CHANGELOG.yml");
     const out = path.join(temp, "sources/latest");
@@ -202,10 +213,10 @@ test("force never filters exports, and regeneration preserves the last successfu
       "fedramp-consolidated-rules:\n  - version: v1\n    rules: ['First release']",
     );
     await buildSources(config);
-    expect(await read("index.md")).toContain("- First release");
+    expect(await readFile(path.join(temp, "sources/rules.md"), "utf8")).toContain("- First release");
     for (const type of ["20x", "rev5"]) {
       const file = JSON.parse(
-        await read(`fedramp-providers-${type}-class-b-rules-v1.json`),
+        await read(`fedramp-providers-${type}-class-b-rules.json`),
       );
       expect(file.FRR.DOC.data.all.ONE).toEqual(
         JSON.parse(JSON.stringify(entries)),
@@ -221,15 +232,21 @@ test("force never filters exports, and regeneration preserves the last successfu
       path.join(out, "fedramp-20x-class-b-rules-v1-min.json"),
       "{}",
     );
-    const firstIndex = await read("index.md");
+    const firstIndex = await readFile(path.join(temp, "sources/rules.md"), "utf8");
     await writeFile(yaml, "[");
     await expect(buildSources(config)).rejects.toThrow();
-    expect(await read("index.md")).toBe(firstIndex);
+    expect(await readFile(path.join(temp, "sources/rules.md"), "utf8")).toBe(firstIndex);
     source.info.version = "v2";
     await writeFile(yaml, "fedramp-consolidated-rules: []");
     await writeFile(config.paths.rulesFile, JSON.stringify(source));
     await buildSources(config);
-    expect(await read("index.md")).toContain("No changelog entry is available");
+    const nav = await readFile(navigation, "utf8");
+    expect(nav).toContain('"Latest Rules (v2)"');
+    expect(nav).not.toContain('"sources/v2.md"');
+    await buildSources(config);
+    expect(await readFile(navigation, "utf8")).toBe(nav);
+    expect(JSON.parse(await read("fedramp-consolidated-rules.json")).info.version).toBe("v2");
+    expect(await readFile(path.join(temp, "sources/rules.md"), "utf8")).toContain("No changelog entry is available");
     expect((await readdir(out)).some((name) => name.includes("-v1"))).toBe(
       false,
     );
@@ -243,6 +260,9 @@ test("release rules sort by scope and link each leading current identifier", asy
   try {
     const config = await loadToolConfig();
     config.paths.src = temp;
+    const navigation = path.join(temp, "zensical.toml");
+    await copyFile(resolveToolPath(config.paths.zensicalConfig), navigation);
+    config.paths.zensicalConfig = navigation;
     config.paths.rulesFile = path.join(temp, "rules.json");
     await writeFile(
       config.paths.rulesFile,
@@ -289,7 +309,7 @@ test("release rules sort by scope and link each leading current identifier", asy
     );
     await buildSources(config);
     const index = await readFile(
-      path.join(temp, "sources/latest/index.md"),
+      path.join(temp, "sources/rules.md"),
       "utf8",
     );
     expect(index.split("### Rules\n\n")[1]).toEqual(
@@ -297,10 +317,10 @@ test("release rules sort by scope and link each leading current identifier", asy
         "- Several rules changed.",
         "- DOC: Collection update.",
         "- DOC-SUB: Subset update.",
-        "- [DOC-SUB-ABC (Original title)](../../reference/example.md#example-rule){ data-preview } and [DOC-SUB-ZZZ (Last rule)](../../reference/example.md#last-rule){ data-preview } changed.",
+        "- [DOC-SUB-ABC (Original title)](../reference/example.md#example-rule){ data-preview } and [DOC-SUB-ZZZ (Last rule)](../reference/example.md#last-rule){ data-preview } changed.",
         "- DOC-SUB-OLD (Retired rule): Removed.",
-        "- [DOC-SUB-ZZZ (Last rule)](../../reference/example.md#last-rule){ data-preview }: See DOC-SUB-ABC.",
-        "- [FRD-ABC (Example term)](../../definitions.md#example-term){ data-preview }: Updated.",
+        "- [DOC-SUB-ZZZ (Last rule)](../reference/example.md#last-rule){ data-preview }: See DOC-SUB-ABC.",
+        "- [FRD-ABC (Example term)](../definitions.md#example-term){ data-preview }: Updated.",
         "",
         "### Schema",
         "",

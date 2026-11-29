@@ -21,7 +21,7 @@ import { writeIfChanged } from "./write-if-changed";
 
 const encodingName = "o200k_base";
 const tokenizer = get_encoding(encodingName);
-const directory = "sources/latest";
+const latestDirectory = "sources/latest";
 const classes = { "20x": ["a", "b", "c", "d"], rev5: ["b", "c", "d"] };
 const ownedDownload =
   /^fedramp-(?:consolidated-rules|definitions|(?:providers-)?(?:20x|rev5)-class-[a-d]-rules)-[a-zA-Z0-9][a-zA-Z0-9._-]*\.json$/;
@@ -136,6 +136,7 @@ function changelogRules(
   lines: string[],
   rules: RulesDocument,
   config: ToolConfig,
+  directory: string,
 ) {
   const targets = new Map<string, { name: string; href: string }>();
   function target(id: string, name: string, page: string, anchor: string) {
@@ -222,6 +223,7 @@ function changelog(
   version: string,
   rules: RulesDocument,
   config: ToolConfig,
+  directory: string,
 ): string {
   const source = Bun.YAML.parse(yaml) as Record<string, unknown> | null;
   const entries = source?.["fedramp-consolidated-rules"];
@@ -241,7 +243,9 @@ function changelog(
       )
         throw new Error(`Invalid CHANGELOG.yml section ${name} in ${version}`);
       const items =
-        name === "rules" ? changelogRules(lines, rules, config) : lines;
+        name === "rules"
+          ? changelogRules(lines, rules, config, directory)
+          : lines;
       sections.push(
         `### ${name[0]!.toUpperCase()}${name.slice(1)}\n\n${items.map((line) => `- ${line}`).join("\n")}`,
       );
@@ -249,6 +253,14 @@ function changelog(
     return sections.join("\n\n");
   }
   return "No changelog entry is available for this version.";
+}
+
+function releaseNavigation(toml: string, version: string): string {
+  const entry =
+    /^(\s*\{[ \t]*"Latest Rules )\([^"\r\n]*\)("[ \t]*=[ \t]*"sources\/rules\.md")/m;
+  if (!entry.test(toml))
+    throw new Error("Missing Latest Rules navigation entry in Zensical config");
+  return toml.replace(entry, `$1(${version})$2`);
 }
 
 export async function buildSources(config: ToolConfig) {
@@ -265,15 +277,23 @@ export async function buildSources(config: ToolConfig) {
       "Rules info requires a filename-safe version and last_updated date",
     );
   const version = info.version;
-  const changes = changelog(
-    await readFile(path.join(path.dirname(rulesPath), "CHANGELOG.yml"), "utf8"),
-    info.version,
-    rules,
-    config,
+  if (version.toLowerCase() === "latest")
+    throw new Error("Reserved Sources version: latest");
+  const yaml = await readFile(
+    path.join(path.dirname(rulesPath), "CHANGELOG.yml"),
+    "utf8",
   );
   const files = new Map<string, string>();
-  function downloadLink(label: string, filename: string, contents: string) {
-    files.set(filename, contents);
+  function downloadLink(
+    label: string,
+    stem: string,
+    suffix: string,
+    contents: string,
+  ) {
+    const stable = `${stem}${suffix}.json`;
+    const pinned = `${version}/${stem}-${version}${suffix}.json`;
+    files.set(`${latestDirectory}/${stable}`, contents);
+    files.set(`sources/${pinned}`, contents);
     const size = (Buffer.byteLength(contents, "utf8") / 1024).toLocaleString(
       "en-US",
       {
@@ -282,49 +302,23 @@ export async function buildSources(config: ToolConfig) {
       },
     );
     const tokens = tokenizer.encode_ordinary(contents).length;
-    return `[${label}](${filename}) (${size} KiB, ~${Math.round(tokens / 1000)}k tokens)`;
+    return `[${label}](latest/${stable}) (${size} KiB, ~${Math.round(tokens / 1000)}k tokens)`;
   }
   function download(name: string, data: unknown, original?: string) {
-    const stem = `fedramp-${name}-${version}`;
+    const stem = `fedramp-${name}`;
     const formatted = original ?? JSON.stringify(data, null, 2) + "\n";
     const minified = JSON.stringify(data);
-    return `${downloadLink("JSON", `${stem}.json`, formatted)} | ${downloadLink("Minified", `${stem}-min.json`, minified)}`;
+    const pretty = downloadLink("JSON", stem, "", formatted);
+    const compact = downloadLink("Minified", stem, "-min", minified);
+    return `${pretty} | ${compact}`;
   }
   const { default_artifacts, ...metadata } = info;
-  const index = [
-    "---",
-    "picto:",
-    "  source: machine",
-    "---",
-    "",
-    pictographSpan(config, `${directory}/index.md`),
-    "",
-    `# Latest Consolidated Rules for 2026 (${info.version})`,
-    "",
-    `**${info.version}**, released on **${info.last_updated}**, is the current active release for the Consolidated Rules for 2026.`,
-    "",
-    "Providers should update to this release at their earliest convenience and note the version of the rules they are following in their Security Decision Record. [Changes in this release](#changes-in-this-release) are noted below.",
-    "",
-    "## Complete Rules and Definitions",
-    "",
-    "| Dataset | Formatted | Minified |",
-    "| --- | --- | --- |",
-    `| Complete Consolidated Rules | ${download("consolidated-rules", rules, raw)} |`,
-    `| Definitions Only | ${download("definitions", { info: metadata, FRD: rules.FRD })} |`,
-    "",
-    downloadLink(
-      "Latest minified consolidated rules",
-      "fedramp-consolidated-rules-min.json",
-      JSON.stringify(rules),
-    ),
-    "",
-    "## Provider Rules by Certification Type and Class",
-    "",
-    "These JSON files contain machine-generated FedRAMP Rules and Practices for cloud service providers based on certification type and class. Definitions are available separately above.",
-    "",
-    "| Certification type | Class | Formatted | Minified |",
-    "| --- | --- | --- | --- |",
-  ];
+  const complete = download("consolidated-rules", rules, raw);
+  const definitions = download("definitions", {
+    info: metadata,
+    FRD: rules.FRD,
+  });
+  const providers = [];
   for (const type of ["20x", "rev5"] as const) {
     for (const key of classes[type]) {
       const data = {
@@ -344,32 +338,79 @@ export async function buildSources(config: ToolConfig) {
           ? { KSI: indicators(rules.KSI, key) }
           : { CTL: controls(rules.CTL, key) }),
       };
-      index.push(
-        `| ${type === "rev5" ? "Rev5" : "20x"} | ${key.toUpperCase()} | ${download(`providers-${type}-class-${key}-rules`, data)} |`,
-      );
+      providers.push({
+        type,
+        key,
+        links: download(`providers-${type}-class-${key}-rules`, data),
+      });
     }
   }
-  index.push("", "## Changes in This Release", "", changes, "");
-  files.set("index.md", index.join("\n"));
+  const page = "sources/rules.md";
+  const index = [
+    "---",
+    "picto:",
+    "  source: machine",
+    "---",
+    "",
+    pictographSpan(config, page),
+    "",
+    `# Latest Consolidated Rules for 2026 (${version})`,
+    "",
+    `**${version}** was released on **${info.last_updated}**.`,
+    "",
+    "Providers should update to this release at their earliest convenience and note the version of the rules they are following in their Security Decision Record.",
+    "",
+    "[Changes in this release](#changes-in-this-release) are listed below.",
+    "",
+    "## Complete Rules and Definitions",
+    "",
+    "| Dataset | Formatted | Minified |",
+    "| --- | --- | --- |",
+    `| Complete Consolidated Rules | ${complete} |`,
+    `| Definitions Only | ${definitions} |`,
+    "",
+    "## Provider Rules by Certification Type and Class",
+    "",
+    "These JSON files contain machine-generated FedRAMP Rules and Practices for cloud service providers based on certification type and class. Definitions are available separately above.",
+    "",
+    "| Certification type | Class | Formatted | Minified |",
+    "| --- | --- | --- | --- |",
+    ...providers.map(
+      ({ type, key, links }) =>
+        `| ${type === "rev5" ? "Rev5" : "20x"} | ${key.toUpperCase()} | ${links} |`,
+    ),
+    "",
+    "## Changes in This Release",
+    "",
+    changelog(yaml, version, rules, config, path.posix.dirname(page)),
+    "",
+  ];
+  files.set(page, index.join("\n"));
 
-  const output = path.join(resolveToolPath(config.paths.src), directory);
-  const manual = path.join(resolveToolPath(config.paths.content), directory);
+  const output = resolveToolPath(config.paths.src);
+  const manual = resolveToolPath(config.paths.content);
   for (const name of files.keys()) {
     if (existsSync(path.join(manual, name)))
       throw new Error(
-        `Generated download collides with manual content: ${directory}/${name}`,
+        `Generated download collides with manual content: ${name}`,
       );
   }
+  const configPath = resolveToolPath(config.paths.zensicalConfig);
+  const navigation = releaseNavigation(
+    await readFile(configPath, "utf8"),
+    version,
+  );
   for (const [name, contents] of files)
     await writeIfChanged(path.join(output, name), contents);
-  for (const name of await readdir(output)) {
+  for (const name of await readdir(path.join(output, latestDirectory))) {
     if (
-      !files.has(name) &&
+      !files.has(`${latestDirectory}/${name}`) &&
       ownedDownload.test(name) &&
-      !existsSync(path.join(manual, name))
+      !existsSync(path.join(manual, latestDirectory, name))
     )
-      await unlink(path.join(output, name));
+      await unlink(path.join(output, latestDirectory, name));
   }
+  await writeIfChanged(configPath, navigation);
 }
 
 if (import.meta.main) await buildSources(await loadToolConfig());

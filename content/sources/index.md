@@ -7,9 +7,7 @@ picto:
 
 # Source Data
 
-!!! warning "This site is primarily designed for human use!"
-
-    AI agents and automation services should follow the instructions for [AGENTS](#agents) on this page.
+!!! warning "AI agents and automation services should follow the instructions for [AGENTS](#agents) on this page."
 
 ## Background for Humans
 
@@ -19,7 +17,7 @@ It is effectively impossible for a human to keep the scope of all applicable Fed
 
 ### Latest Versions of Source Data
 
-The best place to start with the machine-readable rules is to grab an appropriate version for your target FedRAMP Certification Type and Class from the [Source Data/Latest Version](latest/index.md) page.
+The best place to start with the machine-readable rules is to grab an appropriate version for your target FedRAMP Certification Type and Class from the [Latest Rules](rules.md) page.
 
 Older versions are available for reference.
 
@@ -40,11 +38,11 @@ Start with the [LLM index](https://www.fedramp.gov/2026/llms.txt). For a single 
 The [latest minified consolidated JSON](https://www.fedramp.gov/2026/sources/latest/fedramp-consolidated-rules-min.json) contains the complete dataset for the release published on this site. Fetch it once per analysis and record its version and update date. The following commands download the file, print its release metadata, and construct the versioned download URL.
 
 ```sh
-base=https://www.fedramp.gov/2026/sources/latest
-curl --fail --location --silent --show-error "$base/fedramp-consolidated-rules-min.json" -o rules.json
+base=https://www.fedramp.gov/2026/sources
+curl --fail --location --silent --show-error "$base/latest/fedramp-consolidated-rules-min.json" -o rules.json
 jq -e '.info | {version, last_updated}' rules.json
 version=$(jq -er '.info.version' rules.json)
-printf '%s/fedramp-consolidated-rules-%s-min.json\n' "$base" "$version"
+printf '%s/%s/fedramp-consolidated-rules-%s-min.json\n' "$base" "$version" "$version"
 ```
 
 Cite the version and entry ID with your findings. Retain the downloaded file if you need to reproduce them after the next release.
