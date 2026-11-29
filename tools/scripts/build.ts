@@ -42,9 +42,9 @@ async function main(): Promise<void> {
   console.log(`Files copied: ${deploySummary.copiedFiles}`);
   console.log(`Deploy execution time: ${deploySummary.executionTimeMs}ms`);
 
-  await buildSources(config);
+  const profiles = await buildSources(config);
   await buildLlmCorpus(config);
-  const buildSummary = await buildMarkdown(config);
+  const buildSummary = await buildMarkdown(config, profiles);
   console.log(`Generated ${buildSummary.artifactCount} markdown files.`);
   for (const artifact of buildSummary.artifacts) {
     console.log(`- ${artifact.relativePath}`);

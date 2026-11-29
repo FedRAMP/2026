@@ -158,3 +158,21 @@ test("filtered mappings do not change canonical rule and KSI control links", asy
   );
   expect(links(collectArtifacts(rules, config))).toEqual(links(original));
 });
+
+test("provider control pages follow exported CTL entries even when their force is MAY", async () => {
+  const { config, rules, family, optional } = await fixture();
+  const mapping = config.generated.fullControlReferenceDocuments!.find((item) => item.id === "B")!;
+  mapping.source.providerProfile = "rev5";
+  const profile = {
+    FRR: {},
+    CTL: { [family.id]: { [optional]: {
+      varies_by_class: { b: { force: "MAY", guidance: ["Exported guidance."] } },
+      assess_yearly_by_class: { b: false },
+    } } },
+  };
+  const pages = collectArtifacts(rules, config, new Map([["rev5/b", profile]]));
+  const controls = pages.filter((page) => page.mappingId === mapping.id && page.sourceDocument)
+    .flatMap((page) => page.context.controlFamilies.flatMap((group) => group.controls));
+  expect(controls.map((control) => control.id)).toEqual([optional]);
+  expect(controls[0]!.classVariants[0]!.guidance).toEqual(["Exported guidance."]);
+});

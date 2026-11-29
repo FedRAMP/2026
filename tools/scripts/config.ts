@@ -60,6 +60,7 @@ export interface DefinitionDocumentMappingConfig {
 }
 
 export interface RuleDocumentSourceConfig {
+  providerProfile?: RuleType;
   collection: "FRR";
   document?: string;
   documents?: RuleDocumentSelection;
@@ -111,6 +112,7 @@ export interface FrrCollectionDocumentMappingConfig {
 }
 
 export interface KsiDocumentSourceConfig {
+  providerProfile?: RuleType;
   collection: "KSI";
   theme?: string;
   themes?: KsiThemeSelection;
@@ -147,6 +149,7 @@ export interface ControlDocumentMappingConfig {
 }
 
 export interface FullControlReferenceDocumentSourceConfig {
+  providerProfile?: RuleType;
   collection: "OSCAL";
   classes?: string[];
   families: ControlFamilySelection;
@@ -204,6 +207,7 @@ export interface TaggedDocumentSummaryMappingConfig {
 }
 
 export interface ReferenceIndexDocumentSourceConfig {
+  providerProfile?: RuleType;
   collection: "FRR";
   documents?: RuleDocumentSelection;
   ignoreDocuments?: string[];

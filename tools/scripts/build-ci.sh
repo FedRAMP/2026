@@ -12,6 +12,7 @@ echo "::endgroup::"
 echo "::group::Sync rules"
 # CI deliberately builds the latest upstream main, not the recorded gitlink.
 bun run sync
+bun install --cwd rules/tools --frozen-lockfile
 echo "::endgroup::"
 
 echo "::group::Clear previous build output"

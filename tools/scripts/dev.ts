@@ -1,3 +1,4 @@
+import { buildSources } from "./build-sources";
 import { parse as parseToml } from "smol-toml";
 import { searchableNavigationPages } from "./search-exclusions";
 import { spawn } from "node:child_process";
@@ -152,8 +153,8 @@ async function runPipeline(
 
     await buildLlmCorpus(config);
     if (fullDeployPending || request.regenerate || searchSignature !== lastSearchSignature) {
-      await Bun.$`${process.execPath} ${path.join(import.meta.dir, "build-sources.ts")}`;
-      const summary = await buildMarkdown(config);
+      const profiles = await buildSources(config);
+      const summary = await buildMarkdown(config, profiles);
       console.log(`[dev] generated ${summary.artifactCount} markdown files`);
       if (!fullDeployPending) await signalPreviewReload(reloadTargets);
     } else {
@@ -598,6 +599,10 @@ async function main(): Promise<void> {
     }
   });
 
+  const exporterWatcher = watch(path.join(path.dirname(rulesFile), "tools"), { recursive: true }, (_event, name) => {
+    if (name === "export-profile.ts" || name?.startsWith("src/")) schedulePipeline("profile exporter change");
+  });
+
   const oscalCatalogWatcher = watch(oscalCatalogFile, () => {
     schedulePipeline("OSCAL catalog change");
   });
@@ -613,6 +618,7 @@ async function main(): Promise<void> {
     configWatcher.close();
     navigationWatcher.close();
     rulesWatcher.close();
+    exporterWatcher.close();
     oscalCatalogWatcher.close();
 
     if (zensical && !zensical.killed) {

@@ -97,6 +97,12 @@ export function selectedRules(
   },
   key?: string,
 ): Array<[string, RuleEntry]> {
+  if (source.providerProfile) {
+    const documents = key ? [rules.FRR[key]!] : Object.values(rules.FRR);
+    return documents.flatMap((doc) => Object.values(doc.data).flatMap((bucket) =>
+      Object.values(bucket).flatMap((entries) => Object.entries(entries)),
+    ));
+  }
   const result: Array<[string, RuleEntry]> = [];
   const classes = source.classes?.map((x) => x.toLowerCase());
   for (const documentKey of key ? [key] : documentKeys(rules, source)) {
@@ -328,13 +334,31 @@ export function assertRecords(
         assertText(blocks.get(id)!, value, `${where}: ${id}: ${value}`, html);
   }
 }
+// Compare published class pages directly to the rules CLI, independently of the renderer mapping.
+const expectedProfiles = new Map<string, Rules>();
+function pageRules(output: string, canonical: Rules): Rules {
+  const match = /^providers\/(20x|rev5)\/([a-d])\//.exec(output + "/");
+  if (!match) return canonical;
+  const [, type, key] = match;
+  const profileKey = `${type}/${key}`;
+  let profile = expectedProfiles.get(profileKey);
+  if (!profile) {
+    const result = Bun.spawnSync([process.execPath, resolveToolPath("rules/tools/export-profile.ts"), type!, key!]);
+    if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+    profile = { FRD: canonical.FRD, KSI: {}, CTL: {}, ...JSON.parse(result.stdout.toString()) } as Rules;
+    expectedProfiles.set(profileKey, profile);
+  }
+  return profile;
+}
+
 export async function assertArtifactSource(
   artifact: BuildArtifact,
   text: string,
   html = false,
   snapshot?: Awaited<ReturnType<typeof sources>>,
 ) {
-  const { rules, config, catalog, navigation } = snapshot ?? (await sources());
+  const { rules: canonical, config, catalog, navigation } = snapshot ?? (await sources());
+  const rules = pageRules(artifact.relativePath, canonical);
   const where = artifact.relativePath;
   if (html) text = mainHtml(text);
   else {
@@ -624,7 +648,9 @@ export async function assertArtifactSource(
     for (const key of familyKeys) {
       const family = catalog.families.get(key)!;
       const controls = [...family.controls.values()].filter((c) =>
-        full
+        full && rules !== canonical
+          ? Boolean(rules.CTL[key]?.[c.id])
+          : full
           ? c.status !== "withdrawn" &&
             (!selectedClasses.length ||
               selectedClasses.some(
@@ -855,7 +881,8 @@ export async function assertTables(
   html: boolean,
   snapshot?: Awaited<ReturnType<typeof sources>>,
 ) {
-  const { config, rules } = snapshot ?? (await sources());
+  const { config, rules: canonical } = snapshot ?? (await sources());
+  const rules = pageRules(artifact.relativePath, canonical);
   const rows = tableRows(text, html);
   const where = artifact.relativePath;
   if (artifact.documentType === "TRIGRAMS") {
@@ -1005,7 +1032,8 @@ export async function assertTables(
 }
 
 export async function expectedOutputPaths() {
-  const { rules, config, catalog } = await sources();
+  const { rules: canonical, config, catalog } = await sources();
+  const rules = canonical;
   const paths: string[] = [];
   const add = (output: string, count: number, behavior?: string) => {
     if (count || behavior !== "skip") paths.push(output);
@@ -1019,6 +1047,7 @@ export async function expectedOutputPaths() {
       mapping.emptyBehavior,
     );
   for (const mapping of config.generated.ruleDocuments) {
+    const rules = pageRules(mapping.output, canonical);
     const entries = selectedRules(rules, mapping.source);
     if (mapping.outputMode === "documents") {
       for (const key of documentKeys(rules, mapping.source)) {
@@ -1051,6 +1080,7 @@ export async function expectedOutputPaths() {
       mapping.emptyBehavior,
     );
   for (const mapping of config.generated.ksiDocuments ?? []) {
+    const rules = pageRules(mapping.output, canonical);
     const keys =
       mapping.source.themes === "ALL"
         ? Object.keys(rules.KSI)
@@ -1109,11 +1139,13 @@ export async function expectedOutputPaths() {
       }
   }
   for (const mapping of config.generated.fullControlReferenceDocuments ?? []) {
+    const rules = pageRules(mapping.output, canonical);
     paths.push(path.posix.join(mapping.output, "index.md"));
     for (const key of mapping.source.families === "ALL"
       ? [...catalog.families.keys()]
       : mapping.source.families)
       if (
+        mapping.source.providerProfile ? Object.keys(rules.CTL[key] ?? {}).length :
         !mapping.source.classes?.length ||
         [...catalog.families.get(key)!.controls.values()].some(
           (control) =>
@@ -1163,7 +1195,7 @@ export async function expectedOutputPaths() {
   for (const mapping of config.generated.referenceIndexDocuments ?? [])
     add(
       mapping.output,
-      selectedRules(rules, mapping.source).length,
+      selectedRules(pageRules(mapping.output, canonical), mapping.source).length,
       mapping.emptyBehavior,
     );
   for (const mapping of config.generated.taggedDocumentSummaries ?? []) {

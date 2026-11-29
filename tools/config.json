@@ -92,6 +92,7 @@
         "outputMode": "single",
         "definitionsHref": "../../../definitions/",
         "source": {
+          "providerProfile": "20x",
           "collection": "KSI",
           "themes": "ALL",
           "classes": [
@@ -106,6 +107,7 @@
         "outputMode": "single",
         "definitionsHref": "../../../definitions/",
         "source": {
+          "providerProfile": "20x",
           "collection": "KSI",
           "themes": "ALL",
           "classes": [
@@ -120,6 +122,7 @@
         "outputMode": "single",
         "definitionsHref": "../../../definitions/",
         "source": {
+          "providerProfile": "20x",
           "collection": "KSI",
           "themes": "ALL",
           "classes": [
@@ -159,6 +162,7 @@
         "indexTemplate": "templates/full-rev5-control-reference-index.hbs",
         "familyTemplate": "templates/full-rev5-control-reference-family.hbs",
         "source": {
+          "providerProfile": "rev5",
           "collection": "OSCAL",
           "families": "ALL",
           "classes": [
@@ -173,6 +177,7 @@
         "indexTemplate": "templates/full-rev5-control-reference-index.hbs",
         "familyTemplate": "templates/full-rev5-control-reference-family.hbs",
         "source": {
+          "providerProfile": "rev5",
           "collection": "OSCAL",
           "families": "ALL",
           "classes": [
@@ -187,6 +192,7 @@
         "indexTemplate": "templates/full-rev5-control-reference-index.hbs",
         "familyTemplate": "templates/full-rev5-control-reference-family.hbs",
         "source": {
+          "providerProfile": "rev5",
           "collection": "OSCAL",
           "families": "ALL",
           "classes": [
@@ -230,12 +236,9 @@
         "template": "templates/reference-index.hbs",
         "ruleDocumentMappingId": "20x-a-ruleset-reference",
         "source": {
+          "providerProfile": "20x",
           "collection": "FRR",
           "documents": "ALL",
-          "ignoreDocuments": [
-            "AGU",
-            "REC"
-          ],
           "types": [
             "20x"
           ],
@@ -259,12 +262,9 @@
         "template": "templates/reference-index.hbs",
         "ruleDocumentMappingId": "20x-b-ruleset-reference",
         "source": {
+          "providerProfile": "20x",
           "collection": "FRR",
           "documents": "ALL",
-          "ignoreDocuments": [
-            "AGU",
-            "REC"
-          ],
           "types": [
             "20x"
           ],
@@ -288,12 +288,9 @@
         "template": "templates/reference-index.hbs",
         "ruleDocumentMappingId": "20x-c-ruleset-reference",
         "source": {
+          "providerProfile": "20x",
           "collection": "FRR",
           "documents": "ALL",
-          "ignoreDocuments": [
-            "AGU",
-            "REC"
-          ],
           "types": [
             "20x"
           ],
@@ -317,12 +314,9 @@
         "template": "templates/reference-index.hbs",
         "ruleDocumentMappingId": "rev5-b-ruleset-reference",
         "source": {
+          "providerProfile": "rev5",
           "collection": "FRR",
           "documents": "ALL",
-          "ignoreDocuments": [
-            "AGU",
-            "REC"
-          ],
           "types": [
             "rev5"
           ],
@@ -346,12 +340,9 @@
         "template": "templates/reference-index.hbs",
         "ruleDocumentMappingId": "rev5-c-ruleset-reference",
         "source": {
+          "providerProfile": "rev5",
           "collection": "FRR",
           "documents": "ALL",
-          "ignoreDocuments": [
-            "AGU",
-            "REC"
-          ],
           "types": [
             "rev5"
           ],
@@ -375,12 +366,9 @@
         "template": "templates/reference-index.hbs",
         "ruleDocumentMappingId": "rev5-d-ruleset-reference",
         "source": {
+          "providerProfile": "rev5",
           "collection": "FRR",
           "documents": "ALL",
-          "ignoreDocuments": [
-            "AGU",
-            "REC"
-          ],
           "types": [
             "rev5"
           ],
@@ -448,12 +436,9 @@
         "linkTargetScope": "sameMappingOnly",
         "emptyBehavior": "skip",
         "source": {
+          "providerProfile": "20x",
           "collection": "FRR",
           "documents": "ALL",
-          "ignoreDocuments": [
-            "AGU",
-            "REC"
-          ],
           "types": [
             "20x"
           ],
@@ -476,12 +461,9 @@
         "linkTargetScope": "sameMappingOnly",
         "emptyBehavior": "skip",
         "source": {
+          "providerProfile": "20x",
           "collection": "FRR",
           "documents": "ALL",
-          "ignoreDocuments": [
-            "AGU",
-            "REC"
-          ],
           "types": [
             "20x"
           ],
@@ -504,12 +486,9 @@
         "linkTargetScope": "sameMappingOnly",
         "emptyBehavior": "skip",
         "source": {
+          "providerProfile": "20x",
           "collection": "FRR",
           "documents": "ALL",
-          "ignoreDocuments": [
-            "AGU",
-            "REC"
-          ],
           "types": [
             "20x"
           ],
@@ -532,12 +511,9 @@
         "linkTargetScope": "sameMappingOnly",
         "emptyBehavior": "skip",
         "source": {
+          "providerProfile": "rev5",
           "collection": "FRR",
           "documents": "ALL",
-          "ignoreDocuments": [
-            "AGU",
-            "REC"
-          ],
           "types": [
             "rev5"
           ],
@@ -560,12 +536,9 @@
         "linkTargetScope": "sameMappingOnly",
         "emptyBehavior": "skip",
         "source": {
+          "providerProfile": "rev5",
           "collection": "FRR",
           "documents": "ALL",
-          "ignoreDocuments": [
-            "AGU",
-            "REC"
-          ],
           "types": [
             "rev5"
           ],
@@ -588,12 +561,9 @@
         "linkTargetScope": "sameMappingOnly",
         "emptyBehavior": "skip",
         "source": {
+          "providerProfile": "rev5",
           "collection": "FRR",
           "documents": "ALL",
-          "ignoreDocuments": [
-            "AGU",
-            "REC"
-          ],
           "types": [
             "rev5"
           ],

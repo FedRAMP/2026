@@ -1,3 +1,4 @@
+import { exportProfile, publishedProviderClasses, type ProviderProfile } from "./profile-export";
 import { writeIfChanged } from "./write-if-changed";
 import {
   CLASS_CONTENT_FIELDS,
@@ -983,12 +984,14 @@ function ruleMatchesApplicability(
   mapping: {
     id: string;
     source: {
+      providerProfile?: RuleType;
       types?: readonly RuleTypeSelection[];
       classes?: readonly string[];
       affects?: readonly string[];
     };
   },
 ): boolean {
+  if (mapping.source.providerProfile) return true;
   const effective = effectiveRuleApplicability(subset, requirement);
   if (effective.classes?.length === 0) return false;
   const dimensions = [
@@ -1250,7 +1253,7 @@ function addKsiPageCandidate(
 }
 
 function buildRulePageIndex(
-  rules: RulesDocument,
+  rulesFor: MappingRules,
   config: ToolConfig,
   ruleIndex: RuleIndex,
 ): RulePageIndex {
@@ -1271,6 +1274,8 @@ function buildRulePageIndex(
   ];
 
   for (const { mapping, relativePathForDocument } of mappings) {
+    const rules = rulesFor(mapping);
+    const entries = mapping.source.providerProfile ? buildRuleIndex(rules) : ruleIndex;
     if (mapping.source.collection !== "FRR") {
       continue;
     }
@@ -1282,7 +1287,7 @@ function buildRulePageIndex(
         mappingVersions(mapping),
       );
 
-      for (const [id, rule] of ruleIndex) {
+      for (const [id, rule] of entries) {
         if (rule.documentKey !== key) {
           continue;
         }
@@ -1570,7 +1575,7 @@ function buildRelatedRulePageIndex(
 }
 
 function buildKsiPageIndex(
-  rules: RulesDocument,
+  rulesFor: MappingRules,
   config: ToolConfig,
   ruleIndex: RuleIndex,
   ksiIndex: KsiIndex,
@@ -1578,6 +1583,7 @@ function buildKsiPageIndex(
   const index = new Map<string, KsiPageCandidate[]>();
 
   for (const mapping of config.generated.ksiDocuments ?? []) {
+    const rules = rulesFor(mapping);
     if (mapping.source.collection !== "KSI") {
       continue;
     }
@@ -2607,8 +2613,10 @@ function buildTermLinks(
 function renderedRuleClasses(
   entry: RequirementEntrySource,
   subset: SubsetSource | undefined,
-  selected: string[],
+  mapping: FrrRuleSourceMappingConfig,
 ): string[] {
+  const selected = mappingClasses(mapping);
+  if (mapping.source.providerProfile) return selected;
   const effective = effectiveRuleApplicability(subset, entry).classes;
   return (selected.length ? selected : (effective ?? [])).filter(
     (c) => !effective || effective.includes(c),
@@ -2629,6 +2637,15 @@ function buildRequirementViewModel(
   const classes = selectedClasses.length
     ? selectedClasses
     : ["A", "B", "C", "D"];
+  if (!entry.varies_by_class) {
+    const model = buildResolvedRequirementViewModel(
+      id, entry, definitionsRelativePath, rulesRelativePath, doNotLinkTerms,
+      ruleLinkContext, selectedClasses, controlLinkContext, linkStatementForceTerms,
+    );
+    model.hideForceMetadata = linkStatementForceTerms;
+    if (ruleLinkContext && selectedClasses.length) model.applicableClasses = selectedClasses;
+    return model;
+  }
   const resolved = classes.map((c) => resolveClassContent(entry, c));
   const content = (value: RequirementEntrySource) =>
     JSON.stringify(
@@ -3089,7 +3106,7 @@ function buildConfiguredSectionViewModels(
             renderedRuleClasses(
               requirement,
               subsets[subsetKey],
-              mappingClasses(mapping),
+              mapping,
             ),
           ),
         );
@@ -3195,7 +3212,7 @@ function buildDocumentGroupedSectionViewModel(
             renderedRuleClasses(
               requirement,
               subsets[subsetKey],
-              mappingClasses(mapping),
+              mapping,
             ),
           ),
         );
@@ -4922,7 +4939,7 @@ function buildKsiIndicatorViewModels(
     )
     .map(([id, indicator]) => {
       const classForces = displayedClasses.map((className) => {
-        const force = resolveClassContent(indicator, className).force;
+        const force = mapping.source.providerProfile ? indicator.force : resolveClassContent(indicator, className).force;
         if (force !== "MUST" && force !== "MAY") {
           throw new Error(
             `${id}: unsupported or missing effective force for Class ${className}: ${force}`,
@@ -5204,7 +5221,7 @@ function collectKsiDocumentArtifacts(
 }
 
 function collectConfiguredKsiDocumentArtifacts(
-  rules: RulesDocument,
+  rulesFor: MappingRules,
   config: ToolConfig,
   doNotLinkTerms: DoNotLinkTermIndex,
   ruleIndex: RuleIndex,
@@ -5213,7 +5230,7 @@ function collectConfiguredKsiDocumentArtifacts(
 ): BuildArtifact[] {
   return (config.generated.ksiDocuments ?? []).flatMap((mapping) =>
     collectKsiDocumentArtifacts(
-      rules,
+      rulesFor(mapping),
       config,
       mapping,
       doNotLinkTerms,
@@ -5454,6 +5471,7 @@ function controlClassMetadata(
   if (!source.varies_by_class && !source.assess_yearly_by_class)
     return { baselineClasses, annualAssessmentClasses };
   for (const key of ["b", "c", "d"]) {
+    if (selectedClasses.length && !selectedClasses.includes(key.toUpperCase())) continue;
     const force = source.varies_by_class?.[key]?.force;
     const annual = source.assess_yearly_by_class?.[key];
     if ((force !== "MUST" && force !== "MAY") || typeof annual !== "boolean") {
@@ -5461,8 +5479,6 @@ function controlClassMetadata(
         `CTL Class ${key.toUpperCase()} requires an explicit force and annual-assessment flag.`,
       );
     }
-    if (selectedClasses.length && !selectedClasses.includes(key.toUpperCase()))
-      continue;
     if (force === "MUST") baselineClasses.push(controlClassTitle(key));
     if (annual) annualAssessmentClasses.push(controlClassTitle(key));
   }
@@ -5606,7 +5622,10 @@ function buildFullControlFamilyViewModels(
 ): ControlFamilyViewModel[] {
   const classes = controlReferenceClasses(mapping);
 
-  return selectedFullControlFamilyIds(mapping, catalog)
+  const families = mapping.source.providerProfile
+    ? Object.keys(rules.CTL)
+    : selectedFullControlFamilyIds(mapping, catalog);
+  return families
     .map((familyId) => {
       const family = catalog.families.get(familyId);
       if (!family) {
@@ -5620,17 +5639,18 @@ function buildFullControlFamilyViewModels(
         family.title,
       );
       const fedrampControls = rules.CTL[familyId] ?? {};
-      const controls = Array.from(family.controls.values())
-        .filter((control) => control.status !== "withdrawn")
-        .filter(
-          (control) =>
-            !classes.length ||
-            classes.some(
-              (c) =>
-                fedrampControls[control.id]?.varies_by_class?.[c.toLowerCase()]
-                  ?.force === "MUST",
-            ),
-        )
+      const selectedControls = mapping.source.providerProfile
+        ? Object.keys(fedrampControls).map((id) => {
+            const control = family.controls.get(id);
+            if (!control) throw new Error(`Missing OSCAL control ${familyId}/${id} for ${mapping.id}`);
+            return control;
+          })
+        : Array.from(family.controls.values()).filter((control) =>
+            control.status !== "withdrawn" && (!classes.length || classes.some(
+              (c) => fedrampControls[control.id]?.varies_by_class?.[c.toLowerCase()]?.force === "MUST",
+            )),
+          );
+      const controls = selectedControls
         .map((control) =>
           buildFullControlViewModel(
             control,
@@ -5653,14 +5673,14 @@ function buildFullControlFamilyViewModels(
 }
 
 function collectFullControlReferenceArtifacts(
-  rules: RulesDocument,
+  rulesFor: MappingRules,
   config: ToolConfig,
   catalog: OscalCatalog,
 ): BuildArtifact[] {
   return (config.generated.fullControlReferenceDocuments ?? []).flatMap(
     (mapping) => {
       const families = buildFullControlFamilyViewModels(
-        rules,
+        rulesFor(mapping),
         mapping,
         catalog,
       );
@@ -6014,12 +6034,12 @@ function collectReferenceIndexDocumentArtifact(
 }
 
 function collectReferenceIndexDocumentArtifacts(
-  rules: RulesDocument,
+  rulesFor: MappingRules,
   config: ToolConfig,
 ): BuildArtifact[] {
   return (config.generated.referenceIndexDocuments ?? [])
     .map((mapping) =>
-      collectReferenceIndexDocumentArtifact(rules, config, mapping),
+      collectReferenceIndexDocumentArtifact(rulesFor(mapping), config, mapping),
     )
     .filter((artifact): artifact is BuildArtifact => artifact !== null);
 }
@@ -6101,7 +6121,7 @@ function buildFrrCollectionSectionViewModel(
             renderedRuleClasses(
               requirement,
               subsets[subsetKey],
-              mappingClasses(mapping),
+              mapping,
             ),
           ),
         );
@@ -6753,10 +6773,46 @@ function collectTrigramDocumentArtifacts(
   });
 }
 
+type MappingRules = (mapping: {
+  id: string;
+  source: { providerProfile?: RuleType; classes?: string[] };
+}) => RulesDocument;
+
 export function collectArtifacts(
   rules: RulesDocument,
   config: ToolConfig = DEFAULT_CONFIG,
+  profiles?: ReadonlyMap<string, ProviderProfile>,
 ): BuildArtifact[] {
+  const scopedDocuments = new Map<string, RulesDocument>();
+  const rulesFor: MappingRules = (mapping) => {
+    const type = mapping.source.providerProfile;
+    if (!type) return rules;
+    const classes = mappingClasses(mapping);
+    if (classes.length !== 1) throw new Error(`${mapping.id} requires one provider profile class`);
+    const className = classes[0]!;
+    const key = `${type}/${className.toLowerCase()}`;
+    if (!publishedProviderClasses[type].includes(className.toLowerCase()))
+      throw new Error(`Provider profile ${key} is not published by this site`);
+    let document = scopedDocuments.get(key);
+    if (!document) {
+      const profile: ProviderProfile | undefined = profiles
+        ? profiles.get(key)
+        : exportProfile(config.paths.rulesFile, type, className).data;
+      if (!profile) throw new Error(`Missing provider profile ${key} for ${mapping.id}`);
+      const collection = type === "20x" ? "KSI" : "CTL";
+      if (!profile.FRR || !profile[collection]) {
+        throw new Error(`Provider profile ${key} requires FRR and ${collection}`);
+      }
+      document = {
+        ...profile,
+        FRD: rules.FRD,
+        KSI: profile.KSI ?? {},
+        CTL: profile.CTL ?? {},
+      };
+      scopedDocuments.set(key, document);
+    }
+    return document;
+  };
   const artifacts: BuildArtifact[] = [];
   const oscalCatalog = configuredOscalCatalog(config);
   const controlReferenceIndex = buildControlReferenceIndex(
@@ -6766,8 +6822,8 @@ export function collectArtifacts(
   const doNotLinkTerms = buildDoNotLinkTermIndex(rules.FRD);
   const ruleIndex = buildRuleIndex(rules);
   const ksiIndex = buildKsiIndex(rules);
-  const ksiPageIndex = buildKsiPageIndex(rules, config, ruleIndex, ksiIndex);
-  const baseRulePageIndex = buildRulePageIndex(rules, config, ruleIndex);
+  const ksiPageIndex = buildKsiPageIndex(rulesFor, config, ruleIndex, ksiIndex);
+  const baseRulePageIndex = buildRulePageIndex(rulesFor, config, ruleIndex);
   const rulePageIndex = buildRelatedRulePageIndex(
     rules,
     config,
@@ -6778,7 +6834,7 @@ export function collectArtifacts(
   artifacts.push(...collectDefinitionDocumentArtifacts(rules, config));
   artifacts.push(
     ...collectConfiguredKsiDocumentArtifacts(
-      rules,
+      rulesFor,
       config,
       doNotLinkTerms,
       ruleIndex,
@@ -6790,11 +6846,11 @@ export function collectArtifacts(
     ...collectConfiguredControlDocumentArtifacts(rules, config, oscalCatalog),
   );
   artifacts.push(
-    ...collectFullControlReferenceArtifacts(rules, config, oscalCatalog),
+    ...collectFullControlReferenceArtifacts(rulesFor, config, oscalCatalog),
   );
   artifacts.push(...collectDeadlineDocumentArtifacts(rules, config));
   artifacts.push(...collectTaggedDocumentSummaryArtifacts(rules, config));
-  artifacts.push(...collectReferenceIndexDocumentArtifacts(rules, config));
+  artifacts.push(...collectReferenceIndexDocumentArtifacts(rulesFor, config));
   artifacts.push(
     ...collectFrrCollectionDocumentArtifacts(
       rules,
@@ -6812,7 +6868,7 @@ export function collectArtifacts(
   for (const mapping of config.generated.ruleDocuments) {
     artifacts.push(
       ...collectRuleDocumentArtifacts(
-        rules,
+        rulesFor(mapping),
         config,
         mapping,
         doNotLinkTerms,
@@ -6975,10 +7031,11 @@ async function writeGeneratedManifest(
 
 export async function buildMarkdown(
   config?: ToolConfig,
+  profiles?: ReadonlyMap<string, ProviderProfile>,
 ): Promise<BuildSummary> {
   const toolConfig = config ?? (await loadToolConfig());
   const rules = await loadRules(toolConfig);
-  const artifacts = collectArtifacts(rules, toolConfig);
+  const artifacts = collectArtifacts(rules, toolConfig, profiles);
   const partialsDir = resolveToolPath(toolConfig.paths.partials);
   const templates = new Map<string, (context: DocumentViewModel) => string>();
 

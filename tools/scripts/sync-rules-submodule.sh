@@ -37,4 +37,10 @@ git -C "${RULES_WORKTREE}" sparse-checkout init --no-cone
 git -C "${RULES_WORKTREE}" sparse-checkout set --no-cone \
   /CHANGELOG.yml \
   /fedramp-consolidated-rules.json \
-  /schemas/fedramp-consolidated-rules.schema.json
+  /schemas/fedramp-consolidated-rules.schema.json \
+  /tools/export-profile.ts \
+  /tools/src/ \
+  /tools/fedramp-rules.config.json \
+  /tools/.gitignore \
+  /tools/package.json \
+  /tools/bun.lock

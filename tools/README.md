@@ -24,7 +24,7 @@ The build pipeline:
    NIST OSCAL catalog in `data/NIST_SP-800-53_rev5_catalog.xml`. The full Rev5
    control reference is generated directly from every family and control in
    that catalog.
-5. Generates the download page at `../src/sources/rules.md` with `scripts/build-sources.ts`. The page links to stable filenames in `../src/sources/latest/` and includes release notes from `rules/CHANGELOG.yml`. The script also writes versioned JSON copies under `../src/sources/<version>/` and updates the version in the Latest Rules navigation label. Run `bun run scripts/build-sources.ts` to regenerate the page and downloads.
+5. Generates the download page at `../src/sources/rules.md` with `scripts/build-sources.ts`. The site publishes 20x Classes A–C and Rev5 Classes B–D. Definitions and provider downloads use stdout from the selected rules checkout’s `tools/export-profile.ts`. After syncing rules, run `bun install --cwd rules/tools --frozen-lockfile` from this directory. The page links to stable filenames in `../src/sources/latest/` and includes release notes from `rules/CHANGELOG.yml`. The script also writes versioned JSON copies under `../src/sources/<version>/` and updates the version in the Latest Rules navigation label. Run `bun run scripts/build-sources.ts` to regenerate the page and downloads.
 6. Runs Zensical with `../zensical.toml`.
 7. Writes static output to `../html`.
 
@@ -222,7 +222,9 @@ Generated definition pages render the FRD purpose first, then an **Important Rel
 
 ## Generated Subset Applicability
 
-Generated FRR subset sections show the effective applicability of their included rules. Frameworks, paths, and actors come from subset metadata. Class membership comes from the subset unless `varies_by_class.<class>.applicable` explicitly sets it to `true` or `false`. A missing class variant inherits subset membership, and `MAY` is still applicable. The flag changes only class membership. Rule pages, reference counts, summaries, and link targets use the same selection logic; empty subsets are omitted. Class A uses this shared pipeline without a companion page.
+Mappings with `source.providerProfile` render the rules CLI export for that certification type and the single selected class. The site build passes the same parsed documents to Sources and Markdown. Standalone Markdown generation invokes the CLI in the configured rules checkout. Provider ruleset pages and indexes take FRR membership from the export, KSI pages group its indicators by force, and Rev5 pages join its CTL entries to the vendored OSCAL catalog.
+
+For broader mappings, generated FRR subset sections show the effective applicability of their included rules. Frameworks, paths, and actors come from subset metadata. Class membership comes from the subset unless `varies_by_class.<class>.applicable` explicitly sets it to `true` or `false`. A missing class variant inherits subset membership, and `MAY` is still applicable. The flag changes only class membership. Rule pages, reference counts, summaries, and link targets use the same selection logic; empty subsets are omitted. Class A uses this shared pipeline without a companion page.
 
 Certification types, classes, and audiences in the labels are narrowed to the current mapping. Empty subset class lists retain class-independent behavior when no membership flags are supplied. Certification paths are displayed but are not mapping filters.
 
@@ -365,7 +367,7 @@ and enhancement. Withdrawn entries are omitted. Add `source.classes: ["B"]`,
 `["C"]`, or `["D"]` to generate a class-specific reference containing only controls
 with `MUST` for that class. These mappings retain common guidance and parameters,
 show only the selected class variants and labels, and omit empty families.
-The configured class references live under `reference/rev5/{class}/controls/`.
+The configured provider class references live under `providers/rev5/{class}/controls/`.
 
 One unfiltered mapping supplies the canonical destinations for rule and KSI
 control links. Additional class-filtered mappings do not change those destinations. Each control shows:

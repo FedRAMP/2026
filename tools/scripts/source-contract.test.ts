@@ -175,6 +175,9 @@ test("real-source clones rebuild after definition, date and baseline changes wit
   // Exercise source evolution only for the document types verified below.
   // The full-site tests separately validate every production mapping.
   Object.assign(snapshot.config.generated, {
+    fullControlReferenceDocuments: snapshot.config.generated.fullControlReferenceDocuments?.filter(
+      (mapping) => !mapping.source.providerProfile,
+    ),
     // Deadlines need real all-class reference destinations.
     ruleDocuments: snapshot.config.generated.ruleDocuments.filter(
       (mapping) =>

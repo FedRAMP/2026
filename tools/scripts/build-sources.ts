@@ -1,3 +1,4 @@
+import { exportProfile, publishedProviderClasses, type ProviderProfile } from "./profile-export";
 import { existsSync } from "node:fs";
 import { readFile, readdir, unlink } from "node:fs/promises";
 import path from "node:path";
@@ -10,11 +11,9 @@ import {
   slugifyTerm,
   type RulesDocument,
 } from "./build-markdown";
-import { applicableClasses, resolveClassContent } from "./class-content";
 import {
   loadToolConfig,
   resolveToolPath,
-  type RuleType,
   type ToolConfig,
 } from "./config";
 import { writeIfChanged } from "./write-if-changed";
@@ -22,115 +21,8 @@ import { writeIfChanged } from "./write-if-changed";
 const encodingName = "o200k_base";
 const tokenizer = get_encoding(encodingName);
 const latestDirectory = "sources/latest";
-const classes = { "20x": ["a", "b", "c", "d"], rev5: ["b", "c", "d"] };
 const ownedDownload =
-  /^fedramp-(?:consolidated-rules|definitions|(?:providers-)?(?:20x|rev5)-class-[a-d]-rules)-[a-zA-Z0-9][a-zA-Z0-9._-]*\.json$/;
-
-function classRules(
-  documents: RulesDocument["FRR"],
-  type: RuleType,
-  key: string,
-) {
-  const result: RulesDocument["FRR"] = {};
-  const className = key.toUpperCase();
-  const typeName = type === "rev5" ? "Rev5" : "20x";
-  for (const [id, document] of Object.entries(documents)) {
-    const { rev5, "20x": twentyX, ...info } = document.info;
-    const framework = type === "rev5" ? rev5 : twentyX;
-    const subsets = { ...info.subsets, ...framework?.subsets };
-    const selected = new Set<string>();
-    const data: typeof document.data = {};
-    for (const bucket of ["all", type] as const) {
-      for (const [group, rules] of Object.entries(
-        document.data[bucket] ?? {},
-      )) {
-        const scope = subsets[group]?.applicability;
-        if (!scope?.types?.includes(typeName)) continue;
-        if (scope.affects?.length && !scope.affects.includes("Providers"))
-          continue;
-        const matches = Object.entries(rules)
-          .filter(
-            ([, rule]) =>
-              rule.affects?.includes("Providers") &&
-              applicableClasses(rule, scope.classes).includes(className),
-          )
-          .map(([id, rule]) => [id, resolveClassContent(rule, key)]);
-        if (!matches.length) continue;
-        (data[bucket] ??= {})[group] = Object.fromEntries(matches);
-        selected.add(group);
-      }
-    }
-    if (!selected.size) continue;
-    function selectedSubsets(source: typeof info.subsets) {
-      return Object.fromEntries(
-        Object.entries(source ?? {})
-          .filter(([group]) => selected.has(group))
-          .map(([group, subset]) => [
-            group,
-            {
-              ...subset,
-              applicability: {
-                ...subset.applicability,
-                classes: [className],
-                types: [typeName],
-              },
-            },
-          ]),
-      );
-    }
-    if (info.subsets) info.subsets = selectedSubsets(info.subsets);
-    if (framework) {
-      Object.assign(info, {
-        [type]: {
-          ...framework,
-          ...(framework.subsets && {
-            subsets: selectedSubsets(framework.subsets),
-          }),
-        },
-      });
-    }
-    result[id] = { info, data };
-  }
-  return result;
-}
-
-function indicators(themes: RulesDocument["KSI"], key: string) {
-  return Object.fromEntries(
-    Object.entries(themes).map(([id, theme]) => [
-      id,
-      {
-        ...theme,
-        indicators: Object.fromEntries(
-          Object.entries(theme.indicators).map(([id, indicator]) => [
-            id,
-            resolveClassContent(indicator, key),
-          ]),
-        ),
-      },
-    ]),
-  );
-}
-
-function controls(families: RulesDocument["CTL"], key: string) {
-  const result: RulesDocument["CTL"] = {};
-  for (const [family, entries] of Object.entries(families ?? {})) {
-    for (const [id, control] of Object.entries(entries)) {
-      const variant = control.varies_by_class?.[key];
-      if (!variant) continue;
-      const annual = control.assess_yearly_by_class?.[key];
-      if (typeof annual !== "boolean")
-        throw new Error(
-          `Missing annual assessment flag for ${id} Class ${key}`,
-        );
-      (result[family] ??= {})[id] = {
-        ...control,
-        varies_by_class: { [key]: variant },
-        assess_yearly_by_class: { [key]: annual },
-      };
-    }
-  }
-  return result;
-}
+  /^fedramp-(?:consolidated-rules|definitions|(?:providers-)?(?:20x|rev5)-class-[a-d]-rules)(?:-[a-zA-Z0-9][a-zA-Z0-9._-]*)?\.json$/;
 
 function changelogRules(
   lines: string[],
@@ -304,44 +196,26 @@ export async function buildSources(config: ToolConfig) {
     const tokens = tokenizer.encode_ordinary(contents).length;
     return `[${label}](latest/${stable}) (${size} KiB, ~${Math.round(tokens / 1000)}k tokens)`;
   }
-  function download(name: string, data: unknown, original?: string) {
+  function download(name: string, data: unknown, formatted: string) {
     const stem = `fedramp-${name}`;
-    const formatted = original ?? JSON.stringify(data, null, 2) + "\n";
     const minified = JSON.stringify(data);
     const pretty = downloadLink("JSON", stem, "", formatted);
     const compact = downloadLink("Minified", stem, "-min", minified);
     return `${pretty} | ${compact}`;
   }
-  const { default_artifacts, ...metadata } = info;
   const complete = download("consolidated-rules", rules, raw);
-  const definitions = download("definitions", {
-    info: metadata,
-    FRD: rules.FRD,
-  });
+  const profiles = new Map<string, ProviderProfile>();
+  const exportedDefinitions = exportProfile(rulesPath, "definitions");
+  const definitions = download("definitions", exportedDefinitions.data, exportedDefinitions.formatted);
   const providers = [];
   for (const type of ["20x", "rev5"] as const) {
-    for (const key of classes[type]) {
-      const data = {
-        info: {
-          ...metadata,
-          ...(default_artifacts && {
-            default_artifacts: Object.fromEntries(
-              Object.entries(default_artifacts).filter(
-                ([name]) =>
-                  name === "FRR" || (type === "20x" && name === "KSI"),
-              ),
-            ),
-          }),
-        },
-        FRR: classRules(rules.FRR, type, key),
-        ...(type === "20x"
-          ? { KSI: indicators(rules.KSI, key) }
-          : { CTL: controls(rules.CTL, key) }),
-      };
+    for (const key of publishedProviderClasses[type]) {
+      const { data, formatted } = exportProfile(rulesPath, type, key.toUpperCase());
+      profiles.set(`${type}/${key}`, data);
       providers.push({
         type,
         key,
-        links: download(`providers-${type}-class-${key}-rules`, data),
+        links: download(`providers-${type}-class-${key}-rules`, data, formatted),
       });
     }
   }
@@ -410,7 +284,22 @@ export async function buildSources(config: ToolConfig) {
     )
       await unlink(path.join(output, latestDirectory, name));
   }
+  // Remove obsolete versioned provider downloads on incremental builds too.
+  for (const entry of await readdir(path.join(output, "sources"), { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name === "latest") continue;
+    const directory = path.join("sources", entry.name);
+    for (const filename of await readdir(path.join(output, directory))) {
+      const stem = /^fedramp-providers-(?:20x|rev5)-class-[a-d]-rules/.exec(filename)?.[0];
+      if (!stem) continue;
+      const suffix = ["", "-min"].find((s) => filename === `${stem}-${entry.name}${s}.json`);
+      if (suffix === undefined) continue;
+      const latest = `${latestDirectory}/${stem}${suffix}.json`;
+      if (!files.has(latest) && !existsSync(path.join(manual, directory, filename)))
+        await unlink(path.join(output, directory, filename));
+    }
+  }
   await writeIfChanged(configPath, navigation);
+  return profiles;
 }
 
 if (import.meta.main) await buildSources(await loadToolConfig());

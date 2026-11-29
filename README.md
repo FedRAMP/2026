@@ -68,10 +68,11 @@ bun run sync
 
 (this should only be necessary if the rules submodule has been updated - make sure to commit after doing this)
 
-4. Build the site
+4. Install the exporter dependencies from the selected rules checkout and build the site
 
 ```
 cd tools
+bun install --cwd rules/tools --frozen-lockfile
 bun run build
 ```
 

@@ -335,9 +335,46 @@ test("production mappings omit 20x Class D and the Class A companion page", asyn
   }
   for (const mapping of config.generated.ksiDocuments ?? [])
     expect(mapping.source.classes ?? []).not.toContain("D");
+  for (const mapping of [
+    ...config.generated.ruleDocuments,
+    ...(config.generated.referenceIndexDocuments ?? []),
+    ...(config.generated.ksiDocuments ?? []),
+    ...(config.generated.fullControlReferenceDocuments ?? []),
+  ]) {
+    const match = /^providers\/(20x|rev5)\/([a-d])\//.exec(mapping.output);
+    if (!match) continue;
+    expect(match[1]).toBe(mapping.source.providerProfile);
+    expect(mapping.source.classes).toEqual([match[2]!.toUpperCase()]);
+  }
   const classA = config.generated.ruleDocuments.find(
     (m) => m.id === "20x-a-ruleset-reference",
   )!;
   expect(classA.relatedRulesOutput).toBeUndefined();
   expect(classA.relatedRulesGroups).toBeUndefined();
+});
+
+test("provider rules and their index use the exported membership and wording", async () => {
+  const { config, rules } = await fixture();
+  const mapping = config.generated.ruleDocuments[0]!;
+  mapping.source.providerProfile = "20x";
+  mapping.source.affects = ["Providers"];
+  config.generated.ruleDocuments = [mapping];
+  const index = config.generated.referenceIndexDocuments![0]!;
+  index.source = { ...mapping.source };
+  index.ruleDocumentMappingIds = [mapping.id];
+
+  const profile = structuredClone(rules.FRR);
+  // This rule would fail the renderer's local class and audience filters.
+  profile.SYN!.data.all!.ONE = {
+    "SYN-ONE-BASE": { name: "Exported rule", statement: "Exported wording.", affects: [] },
+  };
+  const pages = collectArtifacts(rules, config, new Map([["20x/a", { FRR: profile, KSI: {} }]]));
+  const records = pages.find((page) => page.mappingId === mapping.id)!.context.sections.flatMap(
+    (section) => section.requirements,
+  );
+  expect(records.map((rule) => [rule.id, rule.statementParagraphs])).toEqual([
+    ["SYN-ONE-BASE", ["Exported wording."]],
+  ]);
+  expect(pages.find((page) => page.mappingId === index.id)!.context.referenceIndexRows[0]!.counts)
+    .toBe("Subsets: 1<br>Rules: 1");
 });
