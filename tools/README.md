@@ -42,6 +42,8 @@ The dev script watches manual content, templates, config, generator code, the co
 
 Navigation edits in `zensical.toml` are handled by Zensical directly. The wrapper only regenerates Markdown when the set of searchable pages changes. It watches the config directory so editor atomic saves remain detectable. Generated files are compared before writing; changed files are replaced atomically, and only obsolete generated files are deleted after successful rendering. A template or navigation error leaves existing generated pages in place.
 
+When a rebuild needs to replace the entire `src/` directory, the dev script stops the preview first and restarts it on the same address after generation succeeds. Ordinary file edits use live reload.
+
 If the preview process exits, the dev watcher stays running and retries after the next successful source or config change. Fix the error and save again; there is no need to restart the whole command. To run a separate preview, pass Zensical serve options, for example `bun run dev --dev-addr 127.0.0.1:8001`.
 
 ```bash

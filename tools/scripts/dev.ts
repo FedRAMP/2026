@@ -55,6 +55,8 @@ export interface ContentSyncSummary {
 let pendingRegenerate = false;
 let queuedRegenerate = false;
 let lastSearchSignature: string | undefined;
+let fullDeployPending = false;
+let stopPreviewForDeploy: (() => Promise<void>) | undefined;
 let onPipelineSuccess: (() => void) | undefined;
 
 export function navigationSearchSignature(
@@ -120,22 +122,11 @@ async function runPipeline(
     );
     const reloadTargets: string[] = [];
 
-    if (request.deployMode === "full") {
-      const deploySummary = await deploy({ clearHtml: false });
-      console.log(`[dev] copied ${deploySummary.copiedFiles} content files`);
-      reloadTargets.push(
-        ...reloadTargetsForContentChanges(request.contentChanges),
-      );
-    } else if (request.deployMode === "content") {
+    fullDeployPending ||= request.deployMode === "full";
+    if (!fullDeployPending && request.deployMode === "content") {
       const syncSummary = await syncContentChanges(request.contentChanges);
-
-      if (syncSummary.needsFullDeploy) {
-        const deploySummary = await deploy({ clearHtml: false });
-        console.log(`[dev] copied ${deploySummary.copiedFiles} content files`);
-        reloadTargets.push(
-          ...reloadTargetsForContentChanges(request.contentChanges),
-        );
-      } else {
+      fullDeployPending = syncSummary.needsFullDeploy;
+      if (!fullDeployPending) {
         console.log(
           `[dev] synced ${syncSummary.copiedFiles} changed content file${
             syncSummary.copiedFiles === 1 ? "" : "s"
@@ -152,15 +143,23 @@ async function runPipeline(
       }
     }
 
+    if (fullDeployPending) {
+      // A full deploy replaces src/. Let the old reader exit before clearing it.
+      await stopPreviewForDeploy?.();
+      const deploySummary = await deploy({ clearHtml: false });
+      console.log(`[dev] copied ${deploySummary.copiedFiles} content files`);
+    }
+
     await buildLlmCorpus(config);
-    if (request.regenerate || searchSignature !== lastSearchSignature) {
+    if (fullDeployPending || request.regenerate || searchSignature !== lastSearchSignature) {
       await Bun.$`${process.execPath} ${path.join(import.meta.dir, "build-sources.ts")}`;
       const summary = await buildMarkdown(config);
       console.log(`[dev] generated ${summary.artifactCount} markdown files`);
-      await signalPreviewReload(reloadTargets);
+      if (!fullDeployPending) await signalPreviewReload(reloadTargets);
     } else {
       console.log("[dev] navigation only; skipped Markdown generation");
     }
+    fullDeployPending = false;
     lastSearchSignature = searchSignature;
     onPipelineSuccess?.();
   } catch (error) {
@@ -471,14 +470,6 @@ async function syncContentChanges(
   );
 }
 
-function reloadTargetsForContentChanges(changes: ContentChange[]): string[] {
-  return changes
-    .filter((change) => {
-      return change.next.exists && change.next.kind === "file";
-    })
-    .map((change) => change.relativePath);
-}
-
 async function main(): Promise<void> {
   const config = await loadToolConfig();
   currentWatchDebounceMs = config.dev?.watchDebounceMs ?? 1000;
@@ -489,12 +480,6 @@ async function main(): Promise<void> {
   const rulesFile = resolveToolPath(config.paths.rulesFile);
   const oscalCatalogFile = resolveToolPath(config.paths.oscalCatalogFile);
   const zensicalConfig = resolveToolPath(config.paths.zensicalConfig);
-
-  await runPipeline("initial build", {
-    regenerate: true,
-    contentChanges: [],
-    deployMode: "full",
-  });
 
   devReloadTarget = path.join(resolveToolPath(config.paths.src), "index.md");
 
@@ -521,7 +506,8 @@ async function main(): Promise<void> {
     );
     zensical = child;
     const stopped = () => {
-      if (zensical === child) zensical = undefined;
+      if (zensical !== child) return;
+      zensical = undefined;
       if (!stopping)
         console.error(
           "[dev] preview stopped; watchers remain active. Save a source or config file to retry.",
@@ -529,12 +515,19 @@ async function main(): Promise<void> {
     };
     child.on("error", (error) => {
       console.error(error);
-      stopped();
     });
-    child.on("exit", stopped);
+    child.once("close", stopped);
   };
   onPipelineSuccess = startPreview;
-  startPreview();
+  stopPreviewForDeploy = async () => {
+    const child = zensical;
+    if (!child) return;
+    zensical = undefined;
+    await new Promise<void>((resolve) => {
+      child.once("close", resolve);
+      child.kill("SIGTERM");
+    });
+  };
 
   const templateWatcher = watch(
     templatesDir,
@@ -584,8 +577,9 @@ async function main(): Promise<void> {
     }
   });
 
-  const configWatcher = watch(CONFIG_FILE, () => {
-    schedulePipeline("config change", "full");
+  const configWatcher = watch(path.dirname(CONFIG_FILE), (_event, name) => {
+    if (name?.toString() === path.basename(CONFIG_FILE))
+      schedulePipeline("config change", "full");
   });
 
   // Watch the directory so editor atomic-save replacements do not detach us.
@@ -634,6 +628,12 @@ async function main(): Promise<void> {
   process.on("SIGTERM", () => {
     cleanup();
     process.exit(0);
+  });
+
+  await runPipeline("initial build", {
+    regenerate: true,
+    contentChanges: [],
+    deployMode: "full",
   });
 }
 
