@@ -103,6 +103,23 @@ h3 {
 :root {
 --fedramp-admonition-schema-color: #d69e00;
 --fedramp-admonition-schema-bg-color: rgba(214, 158, 0, 0.14);
+--fedramp-announce-bg-color: #b42318;
+--fedramp-announce-fg-color: #ffffff;
+}
+
+[data-md-color-scheme="slate"] {
+  --fedramp-announce-bg-color: #5c1a1b;
+  --fedramp-announce-fg-color: #fff1f0;
+}
+
+.md-banner {
+  background-color: var(--fedramp-announce-bg-color);
+  color: var(--fedramp-announce-fg-color);
+}
+
+.md-banner a {
+  color: inherit;
+  text-decoration: underline;
 }
 
 .md-typeset .admonition.schema,
