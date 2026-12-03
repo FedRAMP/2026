@@ -6,6 +6,8 @@ This repository builds the Zensical site for the official FedRAMP Consolidated R
 
 Treat the machine-readable rules data as the canonical source for official 2026 rules content, and treat generated Markdown and static output as downstream renderings.
 
+For a provider question, download the JSON for the certification type and class from [Latest Rules](https://www.fedramp.gov/2026/sources/rules/). The same page lists definitions and the consolidated dataset for other actors or cross-profile analysis. Use the [narrative index](https://www.fedramp.gov/2026/llms.txt) for process guidance. The [agent guide](https://www.fedramp.gov/2026/sources/#agents) explains how to read and cite the two sources together. For a review of this checkout, pair the relevant pages under `content/` with the rules revision in `tools/rules/`.
+
 ## Keep these instructions useful
 
 - Keep `AGENTS.md` focused on durable, repository-wide rules. Do not add one-off task details or generic advice.

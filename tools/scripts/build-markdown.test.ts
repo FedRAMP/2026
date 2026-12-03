@@ -2383,7 +2383,7 @@ describe("build pipeline", () => {
 
     const index = await readFile(path.join(htmlPath, "llms.txt"), "utf8");
     const site = "https://www.fedramp.gov/2026/";
-    for (const link of ["llms-full.txt", "sources/#agents", "sources/latest/fedramp-consolidated-rules-min.json"])
+    for (const link of ["llms-full.txt", "sources/#agents", "sources/rules/"])
       expect(index).toContain(site + link);
     const pages = (await listRelativeFiles(srcPath)).filter((name) => name.endsWith(".md"));
     const exportLinks = [...index.matchAll(/^- .*?\]\(<([^>]+)>\)$/gm)].map((match) => match[1]);
