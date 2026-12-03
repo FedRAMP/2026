@@ -75,7 +75,7 @@ Runs the header fixer script, currently `scripts/fix-headers.ts`.
 
 ## Verification
 
-Run `bun run check` for the test suite, TypeScript checks, and non-failing content style warnings. The integration test builds the site and checks its rendered output against the source. Run `bun run check:site` after a build to verify the homepage and generated pages against the manifest. For individual checks, use `bun test` or `bunx tsc -p tsconfig.json --noEmit`.
+Run `bun run check` for the test suite, TypeScript checks, and non-failing content style warnings. The integration test builds the site and checks its rendered output against the source. Run `bun run check:site` after a build to verify the homepage and generated pages against the manifest. For individual checks, use `bun run test` (which sets a 60-second per-test timeout; pass `--timeout 60000` when calling `bun test` directly) or `bunx tsc -p tsconfig.json --noEmit`.
 
 ## Git Hooks
 

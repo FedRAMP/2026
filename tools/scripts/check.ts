@@ -16,7 +16,7 @@ function runCommand(command: string, args: string[]): Promise<number> {
   });
 }
 
-const testStatus = await runCommand("bun", ["test"]);
+const testStatus = await runCommand("bun", ["run", "test"]);
 const typeScriptStatus = await runCommand("bunx", [
   "tsc",
   "-p",
