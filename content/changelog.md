@@ -18,6 +18,10 @@ picto:
 
 A lot has changed... and this changelog needs to be updated to reflect that.
 
+## 2026.12.01 (December 1, 2026)
+
+Removed Lost Sponsor and Ready Conversion information. Cloud service providers seeking Rev5 Program Certification may be eligible for [FedRAMP 20x Phase 4 Rev5 Program Closeout initiatives](https://www.fedramp.gov/20x/phase4/rev5).
+
 ## 2026.11.02.01 (November 2, 2026)
 
 FedRAMP will transition to a monthly release cadence after this update, typically in the first week of each month.
