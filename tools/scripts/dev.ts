@@ -573,7 +573,7 @@ async function main(): Promise<void> {
   );
 
   const buildWatcher = watch(path.dirname(BUILD_SCRIPT), (_event, name) => {
-    if (name && [path.basename(BUILD_SCRIPT), "build-sources.ts", "build-llms.ts", "class-content.ts"].includes(name)) {
+    if (name && [path.basename(BUILD_SCRIPT), "build-sources.ts", "rule-downloads.ts", "build-llms.ts", "class-content.ts"].includes(name)) {
       schedulePipeline("generator change");
     }
   });

@@ -1,4 +1,5 @@
-import { exportProfile, publishedProviderClasses, type ProviderProfile } from "./profile-export";
+import { providerDownload, providerTable, type ProviderDownload } from "./rule-downloads";
+import { exportProfile, publishedProviderClasses } from "./profile-export";
 import { writeIfChanged } from "./write-if-changed";
 import {
   CLASS_CONTENT_FIELDS,
@@ -676,6 +677,7 @@ interface DocumentViewModel {
   controlFamilies: ControlFamilyViewModel[];
   controlCount: number;
   deadlineTables: DeadlineTableViewModel[];
+  providerRulesDownload?: { label: string; definitionsHref: string; table: string };
   referenceIndexRows: ReferenceIndexRowViewModel[];
   trigramRows: TrigramRowViewModel[];
   taggedDocumentSummaryRows: TaggedDocumentSummaryRowViewModel[];
@@ -4313,6 +4315,7 @@ function buildDocumentContext(
     controlCount: options.controlCount ?? 0,
     controlReferenceClasses: options.controlReferenceClasses ?? [],
     deadlineTables: options.deadlineTables ?? [],
+    providerRulesDownload: options.providerRulesDownload,
     referenceIndexRows: options.referenceIndexRows ?? [],
     trigramRows: options.trigramRows ?? [],
     taggedDocumentSummaryRows: options.taggedDocumentSummaryRows ?? [],
@@ -5991,6 +5994,7 @@ function collectReferenceIndexDocumentArtifact(
   rules: RulesDocument,
   config: ToolConfig,
   mapping: ReferenceIndexDocumentMappingConfig,
+  profile?: ProviderDownload,
 ): BuildArtifact | null {
   if (mapping.source.collection !== "FRR") {
     throw new Error(
@@ -6028,6 +6032,11 @@ function collectReferenceIndexDocumentArtifact(
       purpose: mapping.purpose,
       pictoSource: "machine",
       pictoSpan: pictographSpan(config, relativePath),
+      providerRulesDownload: profile && {
+        label: `${profile.type} Class ${profile.className}`,
+        definitionsHref: relativeGeneratedHref(relativePath, "sources/rules.md") + "#complete-rules-and-definitions",
+        table: providerTable([profile], relativePath),
+      },
       referenceIndexRows,
     }),
   };
@@ -6036,10 +6045,14 @@ function collectReferenceIndexDocumentArtifact(
 function collectReferenceIndexDocumentArtifacts(
   rulesFor: MappingRules,
   config: ToolConfig,
+  profiles: ReadonlyMap<string, ProviderDownload>,
 ): BuildArtifact[] {
   return (config.generated.referenceIndexDocuments ?? [])
     .map((mapping) =>
-      collectReferenceIndexDocumentArtifact(rulesFor(mapping), config, mapping),
+      collectReferenceIndexDocumentArtifact(
+        rulesFor(mapping), config, mapping,
+        profiles.get(`${mapping.source.providerProfile}/${mappingClasses(mapping)[0]?.toLowerCase()}`),
+      ),
     )
     .filter((artifact): artifact is BuildArtifact => artifact !== null);
 }
@@ -6781,8 +6794,9 @@ type MappingRules = (mapping: {
 export function collectArtifacts(
   rules: RulesDocument,
   config: ToolConfig = DEFAULT_CONFIG,
-  profiles?: ReadonlyMap<string, ProviderProfile>,
+  profiles?: ReadonlyMap<string, ProviderDownload>,
 ): BuildArtifact[] {
+  const downloads = new Map(profiles);
   const scopedDocuments = new Map<string, RulesDocument>();
   const rulesFor: MappingRules = (mapping) => {
     const type = mapping.source.providerProfile;
@@ -6795,10 +6809,14 @@ export function collectArtifacts(
       throw new Error(`Provider profile ${key} is not published by this site`);
     let document = scopedDocuments.get(key);
     if (!document) {
-      const profile: ProviderProfile | undefined = profiles
-        ? profiles.get(key)
-        : exportProfile(config.paths.rulesFile, type, className).data;
-      if (!profile) throw new Error(`Missing provider profile ${key} for ${mapping.id}`);
+      let download = downloads.get(key);
+      if (!download) {
+        if (profiles) throw new Error(`Missing provider profile ${key} for ${mapping.id}`);
+        const { data, formatted } = exportProfile(config.paths.rulesFile, type, className);
+        download = providerDownload(type, className, data, formatted);
+        downloads.set(key, download);
+      }
+      const profile = download.data;
       const collection = type === "20x" ? "KSI" : "CTL";
       if (!profile.FRR || !profile[collection]) {
         throw new Error(`Provider profile ${key} requires FRR and ${collection}`);
@@ -6850,7 +6868,7 @@ export function collectArtifacts(
   );
   artifacts.push(...collectDeadlineDocumentArtifacts(rules, config));
   artifacts.push(...collectTaggedDocumentSummaryArtifacts(rules, config));
-  artifacts.push(...collectReferenceIndexDocumentArtifacts(rulesFor, config));
+  artifacts.push(...collectReferenceIndexDocumentArtifacts(rulesFor, config, downloads));
   artifacts.push(
     ...collectFrrCollectionDocumentArtifacts(
       rules,
@@ -7031,7 +7049,7 @@ async function writeGeneratedManifest(
 
 export async function buildMarkdown(
   config?: ToolConfig,
-  profiles?: ReadonlyMap<string, ProviderProfile>,
+  profiles?: ReadonlyMap<string, ProviderDownload>,
 ): Promise<BuildSummary> {
   const toolConfig = config ?? (await loadToolConfig());
   const rules = await loadRules(toolConfig);

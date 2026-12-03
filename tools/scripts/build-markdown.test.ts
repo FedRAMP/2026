@@ -2345,6 +2345,20 @@ describe("build pipeline", () => {
       expect(await readFile(path.join(downloadsDir, name))).toEqual(await readFile(path.join(sourceDir, name)));
     }
 
+    const sourcesMarkdown = await readFile(path.join(srcPath, "sources/rules.md"), "utf8");
+    for (const mapping of config.generated.referenceIndexDocuments ?? []) {
+      const type = mapping.source.providerProfile;
+      if (!type) continue;
+      const className = mapping.source.classes![0]!;
+      const profilePage = await readFile(path.join(srcPath, mapping.output), "utf8");
+      const [row] = profilePage.split("\n").map(line => line.trim()).filter(line =>
+        line.startsWith(`| ${type === "rev5" ? "Rev5" : "20x"} | ${className} |`)
+      );
+      expect(row, mapping.output).toBeDefined();
+      const sourcesPrefix = path.posix.relative(path.posix.dirname(mapping.output), "sources") + "/";
+      expect(sourcesMarkdown).toContain(row!.replaceAll(`](${sourcesPrefix}`, "]("));
+    }
+
     const manifest = await readJson<{ files: string[] }>(
       path.join(srcPath, config.generated.manifest),
     );

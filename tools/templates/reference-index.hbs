@@ -24,6 +24,18 @@ picto:
 {{this}}
 
 {{/each}}
+{{#with providerRulesDownload}}
+## Machine-Readable Rules
+
+!!! tip "Use the Machine-Readable Rules to work with FedRAMP Rules using Super Intelligence or other programmatic systems!"
+
+These JSON files contain machine-generated FedRAMP Rules and Practices for cloud service providers based on {{label}}. [Definitions are available separately]({{definitionsHref}}).
+
+{{table}}
+
+## Applicable Ruleset Summary
+
+{{/with}}
 | Acronym | Ruleset | Status | Counts | Most Recently Updated |
 | --- | --- | --- | --- | --- |
 {{#each referenceIndexRows}}

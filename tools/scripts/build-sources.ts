@@ -1,8 +1,8 @@
-import { exportProfile, publishedProviderClasses, type ProviderProfile } from "./profile-export";
+import { exportProfile, publishedProviderClasses } from "./profile-export";
 import { existsSync } from "node:fs";
 import { readFile, readdir, unlink } from "node:fs/promises";
 import path from "node:path";
-import { get_encoding } from "tiktoken";
+import { downloadCells, providerDownload, providerTable, ruleDownloads, type ProviderDownload } from "./rule-downloads";
 import {
   buildKsiIndex,
   buildRuleIndex,
@@ -18,8 +18,6 @@ import {
 } from "./config";
 import { writeIfChanged } from "./write-if-changed";
 
-const encodingName = "o200k_base";
-const tokenizer = get_encoding(encodingName);
 const latestDirectory = "sources/latest";
 const ownedDownload =
   /^fedramp-(?:consolidated-rules|definitions|(?:providers-)?(?:20x|rev5)-class-[a-d]-rules)(?:-[a-zA-Z0-9][a-zA-Z0-9._-]*)?\.json$/;
@@ -176,50 +174,29 @@ export async function buildSources(config: ToolConfig) {
     "utf8",
   );
   const files = new Map<string, string>();
-  function downloadLink(
-    label: string,
-    stem: string,
-    suffix: string,
-    contents: string,
-  ) {
-    const stable = `${stem}${suffix}.json`;
-    const pinned = `${version}/${stem}-${version}${suffix}.json`;
-    files.set(`${latestDirectory}/${stable}`, contents);
-    files.set(`sources/${pinned}`, contents);
-    const size = (Buffer.byteLength(contents, "utf8") / 1024).toLocaleString(
-      "en-US",
-      {
-        minimumFractionDigits: 1,
-        maximumFractionDigits: 1,
-      },
-    );
-    const tokens = tokenizer.encode_ordinary(contents).length;
-    return `[${label}](latest/${stable}) (${size} KiB, ~${Math.round(tokens / 1000)}k tokens)`;
+  const page = "sources/rules.md";
+  function publish(downloads: ReturnType<typeof ruleDownloads>) {
+    for (const [format, file] of Object.entries(downloads)) {
+      files.set(`${latestDirectory}/${file.filename}`, file.contents);
+      const stem = downloads.formatted.filename.slice(0, -".json".length);
+      const suffix = format === "minified" ? "-min" : "";
+      files.set(`sources/${version}/${stem}-${version}${suffix}.json`, file.contents);
+    }
   }
-  function download(name: string, data: unknown, formatted: string) {
-    const stem = `fedramp-${name}`;
-    const minified = JSON.stringify(data);
-    const pretty = downloadLink("JSON", stem, "", formatted);
-    const compact = downloadLink("Minified", stem, "-min", minified);
-    return `${pretty} | ${compact}`;
-  }
-  const complete = download("consolidated-rules", rules, raw);
-  const profiles = new Map<string, ProviderProfile>();
+  const complete = ruleDownloads("consolidated-rules", rules, raw);
+  publish(complete);
+  const profiles = new Map<string, ProviderDownload>();
   const exportedDefinitions = exportProfile(rulesPath, "definitions");
-  const definitions = download("definitions", exportedDefinitions.data, exportedDefinitions.formatted);
-  const providers = [];
+  const definitions = ruleDownloads("definitions", exportedDefinitions.data, exportedDefinitions.formatted);
+  publish(definitions);
   for (const type of ["20x", "rev5"] as const) {
     for (const key of publishedProviderClasses[type]) {
       const { data, formatted } = exportProfile(rulesPath, type, key.toUpperCase());
-      profiles.set(`${type}/${key}`, data);
-      providers.push({
-        type,
-        key,
-        links: download(`providers-${type}-class-${key}-rules`, data, formatted),
-      });
+      const profile = providerDownload(type, key, data, formatted);
+      publish(profile.downloads);
+      profiles.set(`${type}/${key}`, profile);
     }
   }
-  const page = "sources/rules.md";
   const index = [
     "---",
     "picto:",
@@ -240,19 +217,14 @@ export async function buildSources(config: ToolConfig) {
     "",
     "| Dataset | Formatted | Minified |",
     "| --- | --- | --- |",
-    `| Complete Consolidated Rules | ${complete} |`,
-    `| Definitions Only | ${definitions} |`,
+    `| Complete Consolidated Rules | ${downloadCells(complete, page)} |`,
+    `| Definitions Only | ${downloadCells(definitions, page)} |`,
     "",
     "## Provider Rules by Certification Type and Class",
     "",
     "These JSON files contain machine-generated FedRAMP Rules and Practices for cloud service providers based on certification type and class. Definitions are available separately above.",
     "",
-    "| Certification type | Class | Formatted | Minified |",
-    "| --- | --- | --- | --- |",
-    ...providers.map(
-      ({ type, key, links }) =>
-        `| ${type === "rev5" ? "Rev5" : "20x"} | ${key.toUpperCase()} | ${links} |`,
-    ),
+    providerTable([...profiles.values()], page),
     "",
     "## Changes in This Release",
     "",

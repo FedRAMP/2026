@@ -1012,9 +1012,15 @@ export async function assertTables(
         entries: selectedRules(rules, mapping.source, key),
       }))
       .filter((item) => item.entries.length);
-    expect(rows.length, where).toBe(expected.length);
+    // The profile download table precedes the ruleset index on provider pages.
+    const indexTable = html
+      ? text.match(/<table\b[^>]*>\s*<thead>\s*<tr>\s*<th>Acronym<\/th>[\s\S]*?<\/table>/)?.[0]
+      : text.match(/^\| Acronym \|[^\n]*(?:\n\|[^\n]*)*/m)?.[0];
+    expect(indexTable, where).toBeDefined();
+    const indexRows = tableRows(indexTable!, html);
+    expect(indexRows.length, where).toBe(expected.length);
     for (const { doc, entries } of expected) {
-      const row = rows.find((row) => row[0] === doc.info.short_name);
+      const row = indexRows.find((row) => row[0] === doc.info.short_name);
       expect(row, `${where}: ${doc.info.short_name}`).toBeDefined();
       expect(row![1], where).toContain(doc.info.name);
       expect(row![2], where).toBe(

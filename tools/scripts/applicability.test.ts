@@ -1,3 +1,4 @@
+import { providerDownload } from "./rule-downloads";
 import { expect, test } from "bun:test";
 import { collectArtifacts } from "./build-markdown";
 import { loadToolConfig, loadRules, type Rules } from "./test-support/sources";
@@ -368,7 +369,7 @@ test("provider rules and their index use the exported membership and wording", a
   profile.SYN!.data.all!.ONE = {
     "SYN-ONE-BASE": { name: "Exported rule", statement: "Exported wording.", affects: [] },
   };
-  const pages = collectArtifacts(rules, config, new Map([["20x/a", { FRR: profile, KSI: {} }]]));
+  const pages = collectArtifacts(rules, config, new Map([["20x/a", providerDownload("20x", "a", { FRR: profile, KSI: {} }, JSON.stringify({ FRR: profile, KSI: {} }))]]));
   const records = pages.find((page) => page.mappingId === mapping.id)!.context.sections.flatMap(
     (section) => section.requirements,
   );

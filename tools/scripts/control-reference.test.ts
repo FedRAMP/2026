@@ -1,3 +1,4 @@
+import { providerDownload } from "./rule-downloads";
 import { expect, test } from "bun:test";
 import { collectArtifacts } from "./build-markdown";
 import { loadRules, loadToolConfig, sources } from "./test-support/sources";
@@ -170,7 +171,7 @@ test("provider control pages follow exported CTL entries even when their force i
       assess_yearly_by_class: { b: false },
     } } },
   };
-  const pages = collectArtifacts(rules, config, new Map([["rev5/b", profile]]));
+  const pages = collectArtifacts(rules, config, new Map([["rev5/b", providerDownload("rev5", "b", profile, JSON.stringify(profile))]]));
   const controls = pages.filter((page) => page.mappingId === mapping.id && page.sourceDocument)
     .flatMap((page) => page.context.controlFamilies.flatMap((group) => group.controls));
   expect(controls.map((control) => control.id)).toEqual([optional]);
