@@ -1,82 +1,31 @@
 # FedRAMP Consolidated Rules for 2026
 
-This repository builds the official static site for the FedRAMP Consolidated Rules for 2026.
+This repository builds the [FedRAMP 2026 site](https://www.fedramp.gov/2026/) with Zensical.
 
-Official site: <https://www.fedramp.gov/2026/>
+For a provider question, download the JSON for the certification type and class from [Latest Rules](https://www.fedramp.gov/2026/sources/rules/). The same page lists definitions and the consolidated dataset for other actors or cross-profile analysis. Use the [narrative index](https://www.fedramp.gov/2026/llms.txt) for process guidance. The [agent guide](https://www.fedramp.gov/2026/sources/#agents) explains how to read and cite the two sources together.
 
-## What Is Here
+## Repository layout
 
-This is a Zensical site that combines:
+- `content/` contains manually maintained narrative pages and assets. For branch reviews and unpublished guidance, read these files at the revision being reviewed.
+- `tools/rules/fedramp-consolidated-rules.json` supplies the structured rules for the local build. The generator uses the vendored NIST OSCAL catalog in `tools/data/` for Rev5 control reference text.
+- `tools/` contains the build scripts, page mappings, and templates. The build combines copied and generated Markdown in `src/` and writes the static site to `html/`. Site configuration and navigation live in `zensical.toml`.
 
-- Manually maintained Markdown and assets in `content/`, including overview and stakeholder guidance pages.
-- Generated Markdown produced from `tools/rules/fedramp-consolidated-rules.json`, including definitions, stakeholder-specific rule pages, deadline pages, key security indicator pages, Rev5 control references enriched from the local NIST OSCAL catalog, and the complete ruleset reference.
-- Static output built into `html/`.
+The [2026-markdown repository](https://github.com/FedRAMP/2026-markdown) contains a flat copy of the rendered Markdown. Site and generator changes belong in this repository.
 
-The machine-readable source of truth for consolidated rules, definitions, deadlines, responsibilities, and key security indicators is:
+## Build locally
 
-```text
-tools/rules/fedramp-consolidated-rules.json
-```
+From a fresh clone, install the site dependencies and the exporter dependencies for the checked-out rules revision.
 
-## Repository Layout
-
-- `content/`: manual source content for the site.
-- `tools/`: Bun scripts, templates, config, tests, and the `rules` submodule.
-- `src/`: generated Zensical input.
-- `html/`: generated static site output.
-- `zensical.toml`: site navigation and Zensical configuration.
-- `AGENTS.md`: instructions for Codex, Claude Code, and other repository agents.
-
-## Common Commands
-
-Run project tooling from `tools/`:
-
-```bash
-bun run dev
-bun test
-bun run check
-bun run build
-bun run sync
-```
-
-Use `bun run sync` to update the `tools/rules` submodule from the FedRAMP rules repository. See `tools/README.md` for the detailed pipeline, configuration, generated page mappings, and content safety notes.
-
-## Building for Deployment on fedramp.gov
-
-1. Make sure you clone the repo recursively
-
-```
+```sh
 git clone --recurse-submodules https://github.com/FedRAMP/2026.git
-```
-
-2. Install dependencies
-
-```
-cd tools
-bun install
-uv venv && uv pip install "zensical>=0.0.67"
-```
-
-(replace `bun install` with node/etc. as desired; `bun run build` and `bun run dev` invoke zensical directly from `tools/.venv/bin/zensical`, so it must live in a `uv`-managed venv there rather than a global `pip install`)
-
-3. If needed, sync the rules submodule
-
-```
-cd tools
-bun run sync
-```
-
-(this should only be necessary if the rules submodule has been updated - make sure to commit after doing this)
-
-4. Build the site
-
-```
-cd tools
+cd 2026/tools
+bun install --frozen-lockfile
+uv venv
+uv pip install -r requirements.in
+bun install --cwd rules/tools --frozen-lockfile
 bun run build
 ```
 
-You should now have a full HTML site rendered in `html/`. Copy those files to `static/2026` in fedramp.gov.
+The build uses `.venv/bin/zensical` under `tools/`. Its output in `../html/` can be copied to `static/2026` in the fedramp.gov site. For a preview with live reload, run `bun run dev` from the same directory. Social card styling lives under `project.plugins.social` in `zensical.toml`.
 
-Zensical 0.0.67 or newer generates social cards and sharing metadata during the
-build. Card styling is configured under `project.plugins.social` in
-`zensical.toml`; no separate plugin or postprocessing step is needed.
+See [verification](tools/README.md#verification) for checks on the built site and [release downloads and rules revisions](tools/README.md#release-downloads-and-rules-revisions) for how CI selects its rules source.

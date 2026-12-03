@@ -6,6 +6,8 @@ This repository builds the Zensical site for the official FedRAMP Consolidated R
 
 Treat the machine-readable rules data as the canonical source for official 2026 rules content, and treat generated Markdown and static output as downstream renderings.
 
+For a provider question, download the JSON for the certification type and class from [Latest Rules](https://www.fedramp.gov/2026/sources/rules/). The same page lists definitions and the consolidated dataset for other actors or cross-profile analysis. Use the [narrative index](https://www.fedramp.gov/2026/llms.txt) for process guidance. The [agent guide](https://www.fedramp.gov/2026/sources/#agents) explains how to read and cite the two sources together. For a review of this checkout, pair the relevant pages under `content/` with the rules revision in `tools/rules/`.
+
 ## Keep these instructions useful
 
 - Keep `AGENTS.md` focused on durable, repository-wide rules. Do not add one-off task details or generic advice.
@@ -14,34 +16,12 @@ Treat the machine-readable rules data as the canonical source for official 2026 
 - Use a nested `AGENTS.md` only when a subtree needs different rules. Instructions closest to a file take precedence.
 - Keep instructions provider-neutral unless a tool-specific distinction matters.
 
-## Start here
-
-After reading this file, use `README.md` for repository orientation and `tools/README.md` for the build and generation pipeline.
-
-For questions about FedRAMP rules, definitions, deadlines, responsibilities, key security indicators, certification types, or affected parties, start with:
-
-```text
-tools/rules/fedramp-consolidated-rules.json
-```
-
-This JSON file is the machine-readable source of truth. Generated Markdown in `src/` and static output in `html/` are downstream renderings. Manual pages in `content/` can add context but are not canonical rule data.
-
-For NIST SP 800-53 Revision 5 control titles, statements, family names, and organization-assigned parameter metadata, use the vendored OSCAL catalog at:
-
-```text
-tools/data/NIST_SP-800-53_rev5_catalog.xml
-```
-
-Builds, tests, and agents must use this local catalog instead of downloading OSCAL content at runtime. Its pinned upstream release and checksum are documented in `tools/data/README.md`; update the local file and provenance together when intentionally moving to a newer official NIST release.
-
-The sister repository at <https://github.com/FedRAMP/2026-markdown> contains the rendered Markdown as a flat corpus. Change this repository for site or pipeline work; use the sister repository when only the corpus matters.
-
 ## Repository map
 
-- `content/`: protected, manually maintained Markdown and assets.
+- `content/`: protected, manually maintained Markdown and assets. Read these files at the revision under review for branch guidance and unpublished pages.
 - `tools/`: Bun scripts, tests, templates, shared configuration, and the `rules` submodule.
-- `tools/data/`: vendored external source data used by the generator, including the NIST OSCAL catalog.
-- `tools/config.json`: shared paths and generated Markdown mappings.
+- `tools/data/NIST_SP-800-53_rev5_catalog.xml`: vendored NIST source for control titles, statements, family names, and assignment parameters. Use it locally in builds and tests. Update the catalog and its [provenance](tools/data/README.md#nist-sp-800-53-revision-5-oscal-catalog) together.
+- `tools/config.json`: shared paths and mappings for generated rulesets, provider class indexes, definitions, deadlines, indicators, and control references.
 - `tools/rules/fedramp-consolidated-rules.json`: canonical rules data.
 - `src/`: generated Zensical input. Builds clear and recreate it.
 - `html/`: generated static site output.
@@ -57,36 +37,9 @@ The sister repository at <https://github.com/FedRAMP/2026-markdown> contains the
 
 ## Commands and verification
 
-Run project tooling from `tools/`, which owns `package.json`:
+Run project tooling from `tools/`. For setup, use the [local build instructions](README.md#build-locally). After a change that affects output, build the site, inspect the resulting `src/` pages, and run the [repository checks](tools/README.md#verification). Report any checks you could not run. Treat TypeScript diagnostics in `tools/scripts/**/*.ts` as failures and keep the Bun types in `tools/tsconfig.json`.
 
-```bash
-bun run dev
-bun test
-bun run check
-bun run build
-bun run sync
-bunx tsc -p tsconfig.json --noEmit
-```
-
-- `bun run dev`: start the local generation pipeline and Zensical development server.
-- `bun test`: test the rules source, generation pipeline, and built output.
-- `bun run check`: run tests, TypeScript checks, and non-failing content style warnings.
-- `bun run build`: regenerate `src/` and build `html/`.
-- `bun run sync`: update the `tools/rules` submodule.
-- CI intentionally runs `bun run sync` to build the latest `FedRAMP/rules` `main`, rather than the submodule revision recorded in this repository. Preserve this behavior; repeat builds of a site commit may consume newer rules.
-- `bunx tsc -p tsconfig.json --noEmit`: type-check the Bun and Node scripts.
-
-Generic read-only commands such as `git`, `rg`, and `sed` may run from the repository root.
-
-Treat TypeScript diagnostics in `tools/scripts/**/*.ts` as real failures even when Bun can execute the script. Keep the Bun type environment declared in `tools/tsconfig.json`.
-
-When a change can affect generated content, run a build and inspect the resulting `src/` changes. Before handoff, run the checks relevant to the files changed and report anything you could not run.
-
-The tracked `.githooks/pre-commit` hook runs `bun run check` from `tools/`. Enable it with:
-
-```bash
-git config core.hooksPath .githooks
-```
+A local build uses the checked-out `tools/rules` revision. Preserve CI’s explicit sync to upstream `FedRAMP/rules` `main`. The same site commit can build with different rules revisions. See [release downloads and rules revisions](tools/README.md#release-downloads-and-rules-revisions).
 
 ## Generation rules
 
@@ -95,7 +48,7 @@ Prefer configuration and templates over hardcoded output paths or filters:
 - `tools/config.json`
 - `tools/scripts/build-markdown.ts`
 - `tools/templates/template.hbs`
-- `tools/templates/reference-index.hbs` for the complete ruleset index
+- `tools/templates/reference-index.hbs` for provider class ruleset indexes
 - `tools/templates/partials/`
 
 Generated definitions must remain one alphabetical list of `##` term headings. Definitions with a `tag` also appear in the **Important Related Terms** table, and each definition links back to its table row. Keep this behavior aligned across the generator, main template, and `tools/templates/partials/definition.hbs`.

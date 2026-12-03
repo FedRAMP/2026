@@ -11,6 +11,7 @@ import {
   assertManualHtml,
 } from "./test-support/source-contract";
 import Handlebars from "handlebars";
+import { parse as parseToml } from "smol-toml";
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFile, spawn } from "node:child_process";
 import {
@@ -194,12 +195,9 @@ function findArtifact(
   return artifact;
 }
 
-function expectedPictograph(config: ToolConfig) {
-  const icon = config.pictographs.source.machine.replace(
-    /\s*}$/,
-    ` title="${config.pictographs.tooltips.machine}" }`,
-  );
-  return `<span class="picto">${icon}</span>`;
+function expectedPictograph(config: ToolConfig, filename: string) {
+  const sources = path.posix.relative(path.posix.dirname(filename), "sources/index.md");
+  return `<span class="picto">[${config.pictographs.source.machine}](${sources}#agents){ .machine-source aria-label="${config.pictographs.tooltips.machine}" }</span>`;
 }
 
 function setRulesSourceStatuses(
@@ -492,13 +490,14 @@ function markdownToHtmlPath(htmlRoot: string, relativePath: string): string {
 }
 
 function markdownPathsInZensicalConfig(source: string): string[] {
-  return Array.from(
-    new Set(
-      Array.from(source.matchAll(/"([^"]+\.md)"/g), (match) => match[1])
-        .filter((relativePath): relativePath is string => Boolean(relativePath))
-        .sort(),
-    ),
-  );
+  const { nav } = parseToml(source).project as { nav: unknown };
+  const paths = new Set<string>();
+  function visit(node: unknown): void {
+    if (typeof node === "string" && node.endsWith(".md")) paths.add(node);
+    if (node && typeof node === "object") Object.values(node).forEach(visit);
+  }
+  visit(nav);
+  return [...paths].sort();
 }
 
 interface ZensicalNavLocation {
@@ -858,7 +857,7 @@ describe("build-markdown", () => {
       expect(
         artifact.context.pictoSpan,
         `${artifact.relativePath} should render only the machine source pictograph`,
-      ).toBe(expectedPictograph(config));
+      ).toBe(expectedPictograph(config, artifact.relativePath));
     }
   });
 
@@ -996,23 +995,29 @@ describe("build-markdown", () => {
         .flatMap((section) => section.requirements)
         .find((entry) => entry.id === "SYN-GEN-ONE")!;
 
-      expect(requirement.statementParagraphs[0]).toBe(expectedStatement(href));
-      expect(
-        requirement.variantSections.map((variant) => variant.title),
-      ).toEqual(["Class B", "Low"]);
+      expect(requirement.statementParagraphs).toEqual([]);
+      expect(requirement.variantSections.map((v) => v.title)).toEqual([
+        "Class A",
+        "Class B",
+        "Class C",
+        "Class D",
+        "Low",
+      ]);
       for (const variant of requirement.variantSections) {
-        expect(variant.statementParagraphs).toEqual([expectedStatement(href)]);
+        expect(variant.statementParagraphs[0]).toBe(expectedStatement(href));
       }
-      expect(requirement.noteParagraphs).toEqual([
-        "Providers MAY consult this note.",
-      ]);
-      expect(requirement.numberedItems).toEqual([
-        "Providers MUST supply this information.",
-      ]);
-      expect(requirement.variantSections[0]?.notes).toEqual([
+      for (const variant of requirement.variantSections.slice(0, 4)) {
+        expect(variant.noteParagraphs).toEqual([
+          "Providers MAY consult this note.",
+        ]);
+        expect(variant.numberedItems).toEqual([
+          "Providers MUST supply this information.",
+        ]);
+      }
+      expect(requirement.variantSections[1]?.notes).toEqual([
         "Providers SHOULD review this note.",
       ]);
-      expect(requirement.variantSections[1]?.bulletItems).toEqual([
+      expect(requirement.variantSections[4]?.bulletItems).toEqual([
         "Providers MUST NOT omit this.",
       ]);
       expect(requirement.terms).toEqual([
@@ -1028,7 +1033,7 @@ describe("build-markdown", () => {
       "reference/synthetic-ruleset.md",
     );
     expect(
-      documentArtifact.context.sections[0]?.requirements[0]
+      documentArtifact.context.sections[0]?.requirements[0]?.variantSections[0]
         ?.statementParagraphs[1],
     ).toBe(
       "See [REL-GEN-ONE (Related Requirement)](related.md#related-requirement){ data-preview }.",
@@ -1306,10 +1311,22 @@ describe("build-markdown", () => {
         indicators: {
           "KSI-SYN-INCLUDED": {
             name: "Synthetic Indicator",
+            varies_by_class: {
+              a: { force: "MUST" },
+              b: { force: "MUST" },
+              c: { force: "MUST" },
+              d: { force: "MUST" },
+            },
             statement: "Related indicator should render.",
           },
           "KSI-SYN-OTHER": {
             name: "Other Indicator",
+            varies_by_class: {
+              a: { force: "MAY" },
+              b: { force: "MAY" },
+              c: { force: "MAY" },
+              d: { force: "MUST" },
+            },
             statement: "Unrelated indicator should not render.",
           },
         },
@@ -1522,14 +1539,13 @@ describe("build-markdown", () => {
         values: ["Providers"],
       },
     ]);
-    expect(requirement?.variantSections).toHaveLength(1);
-    expect(requirement?.variantSections[0]?.title).toBe("Class B");
-    expect(
-      requirement?.variantSections[0]?.statementParagraphs.join("\n"),
-    ).toContain("Class B variant should render.");
-    expect(
-      requirement?.variantSections[0]?.statementParagraphs.join("\n"),
-    ).not.toContain("Class A variant should not render.");
+    expect(requirement?.variantSections).toHaveLength(0);
+    expect(requirement?.statementParagraphs.join("\n")).toContain(
+      "Class B variant should render.",
+    );
+    expect(requirement?.statementParagraphs.join("\n")).not.toContain(
+      "Class A variant should not render.",
+    );
     expect(requirement?.reference).toEqual({
       label: "Companion Ruleset",
       url: "../companion-ruleset/",
@@ -1592,7 +1608,7 @@ describe("build-markdown", () => {
     ]);
   });
 
-  test("trims KSI class variants when a KSI mapping selects a class", async () => {
+  test("groups KSI indicators by the selected class force", async () => {
     const config = await loadToolConfig();
     const rules = structuredClone(await loadRules(config));
     rules.KSI = {
@@ -1608,13 +1624,10 @@ describe("build-markdown", () => {
             statement:
               "Indicators MUST remain unchanged and MAY use force terms.",
             varies_by_class: {
-              b: {
-                statement:
-                  "Class B indicator SHOULD render and MUST NOT change.",
-              },
-              c: {
-                statement: "Class C indicator should not render.",
-              },
+              a: { force: "MAY" },
+              b: { force: "MUST" },
+              c: { force: "MAY" },
+              d: { force: "MUST" },
             },
           },
         },
@@ -1656,17 +1669,14 @@ describe("build-markdown", () => {
     );
     const indicator = artifact.context.sections[0]?.requirements[0];
 
-    expect(indicator?.variantSections).toHaveLength(1);
+    expect(indicator?.variantSections).toHaveLength(0);
     expect(indicator?.statementParagraphs).toEqual([
       "Indicators MUST remain unchanged and MAY use force terms.",
     ]);
-    expect(indicator?.variantSections[0]?.title).toBe("Class B");
-    expect(indicator?.variantSections[0]?.statementParagraphs.join("\n")).toBe(
-      "Class B indicator SHOULD render and MUST NOT change.",
-    );
-    expect(
-      indicator?.variantSections[0]?.statementParagraphs.join("\n"),
-    ).not.toContain("Class C indicator should not render.");
+    expect(indicator?.classForces).toEqual([{ className: "B", force: "MUST" }]);
+    expect(artifact.context.ksiGroups.map((group) => group.title)).toEqual([
+      "Required Key Security Indicators",
+    ]);
   });
 
   test("ignores configured deadline documents after resolving the source selection", async () => {
@@ -1712,7 +1722,13 @@ describe("build-markdown", () => {
         taggedDocumentSummaries: [],
         referenceIndexDocuments: [],
         frrCollectionDocuments: [],
-        ruleDocuments: [],
+        ruleDocuments: [
+          {
+            id: "fixture-reference",
+            output: "reference/{FRR}.md",
+            source: { collection: "FRR", documents: "ALL", types: ["all"] },
+          },
+        ],
       },
     });
 
@@ -1774,7 +1790,13 @@ describe("build-markdown", () => {
         taggedDocumentSummaries: [],
         referenceIndexDocuments: [],
         frrCollectionDocuments: [],
-        ruleDocuments: [],
+        ruleDocuments: [
+          {
+            id: "fixture-reference",
+            output: "reference/{FRR}.md",
+            source: { collection: "FRR", documents: "ALL", types: ["all"] },
+          },
+        ],
       },
     });
 
@@ -1934,7 +1956,7 @@ describe("build-markdown", () => {
           "  - Definitions",
           "---",
           "",
-          expectedPictograph(config),
+          expectedPictograph(config, "reference/fedramp-definitions.md"),
           "",
           "# Custom FedRAMP Definitions",
         ].join("\n"),
@@ -1953,6 +1975,26 @@ describe("build-markdown", () => {
 
   test("rejects generated outputs that already exist in content", async () => {
     const config = await loadToolConfig();
+    // A definition mapping is sufficient to exercise the collision guard.
+    Object.assign(config.generated, {
+      definitions: undefined,
+      definitionDocuments: [
+        {
+          id: "collision-definitions",
+          output: "definitions.md",
+          source: { collection: "FRD", types: ["all"] },
+        },
+      ],
+      ruleDocuments: [],
+      ksiDocuments: [],
+      controlDocuments: [],
+      fullControlReferenceDocuments: [],
+      deadlineDocuments: [],
+      taggedDocumentSummaries: [],
+      referenceIndexDocuments: [],
+      frrCollectionDocuments: [],
+      trigramDocuments: [],
+    });
     const tempDir = await mkdtemp(path.join(tmpdir(), "cr26-site-tools-"));
     const tempContentDir = path.join(tempDir, "content");
     const tempSrcDir = path.join(tempDir, "src");
@@ -2270,6 +2312,33 @@ describe("manual content source drift", () => {
 });
 
 describe("build pipeline", () => {
+  test("Markdown exports use the configured site URL", async () => {
+    const tempDir = await mkdtemp(path.join(tmpdir(), "cr26-llms-"));
+    const toolsDir = path.join(tempDir, "tools");
+    const scriptsDir = path.join(toolsDir, "scripts");
+    const hook = path.join(scriptsDir, "llms-preprocess.py");
+
+    try {
+      await mkdir(scriptsDir, { recursive: true });
+      await writeFile(hook, await readFile(resolveToolPath("scripts/llms-preprocess.py")));
+      await writeFile(
+        path.join(toolsDir, "config.json"),
+        JSON.stringify({ paths: { zensicalConfig: "../zensical.toml" } }),
+      );
+      for (const site of ["https://example.test/2026/", "https://preview.example.test/2026/"]) {
+        await writeFile(path.join(tempDir, "zensical.toml"), `[project]\nsite_url = "${site}"\n`);
+        const { stdout } = await execFileAsync(resolveToolPath(".venv/bin/python"), [
+          "-c",
+          "import importlib.util, sys; spec = importlib.util.spec_from_file_location('hook', sys.argv[1]); hook = importlib.util.module_from_spec(spec); spec.loader.exec_module(hook); print(hook.preprocess('', 'providers/example/index.md'))",
+          hook,
+        ]);
+        expect(stdout).toContain(`href="${site}sources/#agents"`);
+      }
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
   test("bun run build produces a complete Zensical site", async () => {
     const config = await loadToolConfig();
     const rules = await loadRules(config);
@@ -2290,12 +2359,85 @@ describe("build pipeline", () => {
     );
     expect(stdout).toContain("Build finished");
 
+    const pageDir = path.join(htmlPath, "sources/rules");
+    const downloadPage = await readFile(path.join(pageDir, "index.html"), "utf8");
+    const sourceDir = path.join(srcPath, "sources/latest");
+    const downloads = (await listRelativeFiles(sourceDir)).filter((name) => name.endsWith(".json"));
+    expect(downloads.length).toBeGreaterThan(0);
+    const linkedFiles = [...downloadPage.matchAll(/href="([^"]+\.json)"/g)]
+      .map(([, href]) => path.resolve(pageDir, href!));
+    const downloadsDir = path.join(htmlPath, "sources/latest");
+    expect(linkedFiles.sort()).toEqual(downloads.map(name => path.join(downloadsDir, name)).sort());
+    for (const name of downloads) {
+      expect(await readFile(path.join(downloadsDir, name))).toEqual(await readFile(path.join(sourceDir, name)));
+    }
+
+    const sourcesMarkdown = await readFile(path.join(srcPath, "sources/rules.md"), "utf8");
+    for (const mapping of config.generated.referenceIndexDocuments ?? []) {
+      const type = mapping.source.providerProfile;
+      if (!type) continue;
+      const className = mapping.source.classes![0]!;
+      const profilePage = await readFile(path.join(srcPath, mapping.output), "utf8");
+      const [row] = profilePage.split("\n").map(line => line.trim()).filter(line =>
+        line.startsWith(`| ${type === "rev5" ? "Rev5" : "20x"} | ${className} |`)
+      );
+      expect(row, mapping.output).toBeDefined();
+      const sourcesPrefix = path.posix.relative(path.posix.dirname(mapping.output), "sources") + "/";
+      expect(sourcesMarkdown).toContain(row!.replaceAll(`](${sourcesPrefix}`, "]("));
+    }
+
     const manifest = await readJson<{ files: string[] }>(
       path.join(srcPath, config.generated.manifest),
     );
     expect(manifest.files).toEqual(expectedGeneratedFiles);
 
     const { content } = await sources();
+    const narrativeFiles = [...content.keys()].filter((name) => name.endsWith(".md")).sort();
+    const corpus = await readFile(path.join(htmlPath, "llms-full.txt"), "utf8");
+    const entries = corpus.trimEnd().split(/\n\n---\n\n(?=Source: content\/)/);
+    expect(entries.map((entry) => entry.split("\n", 1)[0])).toEqual(
+      narrativeFiles.map((name) => `Source: content/${name}`),
+    );
+    // The corpus relocates link destinations but preserves the surrounding Markdown.
+    const omitDestinations = (text: string) => text.replace(/\]\(<?[^\s)<>]+>?/g, "](");
+    for (const [i, name] of narrativeFiles.entries()) {
+      const source = content.get(name)!.toString()
+        .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "")
+        .replace(/<!--[\s\S]*?-->/g, "").trim();
+      const body = entries[i]!.split("\n").slice(4).join("\n");
+      expect(omitDestinations(body), name).toBe(omitDestinations(source));
+    }
+
+    const index = await readFile(path.join(htmlPath, "llms.txt"), "utf8");
+    const zensicalConfig = await readFile(
+      resolveToolPath(config.paths.zensicalConfig),
+      "utf8",
+    );
+    const { site_url: site } = parseToml(zensicalConfig).project as {
+      site_url: string;
+    };
+    for (const link of ["llms-full.txt", "sources/#agents", "sources/rules/"])
+      expect(index).toContain(`](${link})`);
+    const pages = (await listRelativeFiles(srcPath)).filter((name) => name.endsWith(".md"));
+    const exportLinks = [...index.matchAll(/^- .*?\]\(<([^>]+)>\)$/gm)].map((match) => match[1]);
+    expect(exportLinks).toHaveLength(pages.length);
+    for (const name of pages) {
+      const output = path.relative(htmlPath, markdownToHtmlPath(htmlPath, name)).replace(/\.html$/, ".md");
+      expect(exportLinks).toContain(site + output);
+      const markdown = await readFile(path.join(htmlPath, output), "utf8");
+      if (content.has(name)) {
+        const title = content.get(name)!.toString().match(/^# (.+)$/m)?.[1];
+        expect(markdown, name).toContain(title!);
+        expect(corpus).toContain(`Source: content/${name}\nTitle: ${title}\n`);
+      } else {
+        const match = /^\[[^\]\n]+\]\(<([^>]+)>\)$/.exec(markdown.trim());
+        expect(match, name).not.toBeNull();
+        expect(new URL(match![1]!, new URL(output, site)).href, name).toBe(
+          new URL("sources/#agents", site).href,
+        );
+      }
+    }
+    expect(await readFile(path.join(htmlPath, "sources/index.html"), "utf8")).toContain('id="agents"');
     const copies = await readTree(srcPath);
     for (const [filename, source] of content) {
       assertManualCopy(source, copies.get(filename), filename);
@@ -2311,10 +2453,6 @@ describe("build pipeline", () => {
       }
     }
 
-    const zensicalConfig = await readFile(
-      resolveToolPath(config.paths.zensicalConfig),
-      "utf8",
-    );
     const linkedMarkdownPaths = new Set(
       markdownPathsInZensicalConfig(zensicalConfig),
     );
@@ -2328,7 +2466,7 @@ describe("build pipeline", () => {
 
     unlinkedMarkdownWarningPaths = unlinkedMarkdownPaths;
 
-    for (const relativePath of markdownPathsInZensicalConfig(zensicalConfig)) {
+    for (const relativePath of linkedMarkdownPaths) {
       await access(path.join(srcPath, relativePath));
       await access(markdownToHtmlPath(htmlPath, relativePath));
     }

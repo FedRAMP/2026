@@ -14,20 +14,22 @@ Generated pages are configured in `tools/config.json` and rendered through Handl
 
 Run all project tooling from `tools/`. The repository root does not have a `package.json`.
 
-The build pipeline:
-
-1. Reads shared paths and mappings from `config.json`.
-2. Clears generated directories as needed.
-3. Copies `../content` into `../src`.
-4. Generates Markdown from `rules/fedramp-consolidated-rules.json`.
-   Rev5 control references enrich the JSON `CTL` collection with the vendored
-   NIST OSCAL catalog in `data/NIST_SP-800-53_rev5_catalog.xml`. The full Rev5
-   control reference is generated directly from every family and control in
-   that catalog.
-5. Runs Zensical with `../zensical.toml`.
-6. Writes static output to `../html`.
+1. Read shared paths and mappings from `config.json` and copy manual content into a fresh `../src/`.
+2. Generate the [release downloads](#release-downloads-and-rules-revisions) and the [narrative corpus](#llm-exports).
+3. Generate the configured Markdown pages. Provider class references use the exported profiles. Rev5 references use the local OSCAL catalog in `data/NIST_SP-800-53_rev5_catalog.xml` for NIST control text.
+4. Run Zensical with `../zensical.toml` and write the static site to `../html/`.
 
 `content/` is manual source content. Scripts should not write to it. Generated Markdown belongs in `src/`, and generated mappings must not shadow copied `content/` files.
+
+## Release downloads and rules revisions
+
+A local build uses the dataset, exporter, and changelog in the selected `rules/` checkout. From `tools/`, run `git -C rules rev-parse HEAD` to identify that revision. CI’s `scripts/build-ci.sh` calls `bun run sync` to fetch upstream `FedRAMP/rules` `main` before building. For a branch review, keep the selected revision. To identify a website release, inspect metadata from the deployed download when available.
+
+`scripts/build-sources.ts` joins `info.meta.baseline` and the two-digit `info.version` with `.v`. For example, `"CR26"` and `"33"` produce `CR26.v33`. The Latest Rules page and navigation display that name, and the generator selects the entry with that `version` in `rules/CHANGELOG.yml`. The JSON retains the separate fields.
+
+The build writes formatted and minified copies of the consolidated rules, definitions, and provider profiles (20x A–C and Rev5 B–D). The Sources page at `../src/sources/rules.md` links to stable filenames in `latest/`. For example, the same minified consolidated file is also written to `../src/sources/CR26.v33/fedramp-consolidated-rules-CR26.v33-min.json`. Provider class indexes use the same download rows as Sources.
+
+Run `bun run scripts/build-sources.ts` to regenerate the release page, JSON downloads, and navigation label. After selecting a different rules checkout, install its exporter dependencies with `bun install --cwd rules/tools --frozen-lockfile`.
 
 ## Commands
 
@@ -37,21 +39,13 @@ bun run dev
 
 Starts the local development pipeline and Zensical development server. It copies `../content` into `../src`, generates configured Markdown, then starts `zensical serve` with `../zensical.toml`.
 
-The dev script watches manual content, templates, config, generator code, and the consolidated rules JSON. Watch rebuilds are debounced by `dev.watchDebounceMs` in `config.json`; the current default is 1000 milliseconds.
+The dev script watches manual content, templates, config, generator code, the consolidated rules JSON, and the rules changelog. Watch rebuilds are debounced by `dev.watchDebounceMs` in `config.json`; the current default is 1000 milliseconds.
 
-```bash
-bun test
-```
+Navigation edits in `zensical.toml` are handled by Zensical directly. The wrapper only regenerates Markdown when the set of searchable pages changes. It watches the config directory so editor atomic saves remain detectable. Generated files are compared before writing; changed files are replaced atomically, and only obsolete generated files are deleted after successful rendering. A template or navigation error leaves existing generated pages in place.
 
-Verifies the rules source schema, `tools/rules` sync status, generated Markdown pipeline, full static build output, and warns when built `src/*.md` pages are not linked from `zensical.toml` or are inside a `20x/` or `rev5/` directory without the matching Zensical tag.
+When a rebuild needs to replace the entire `src/` directory, the dev script stops the preview first and restarts it on the same address after generation succeeds. Ordinary file edits use live reload.
 
-```bash
-bun run check
-```
-
-Runs the local quality gate: `bun test`, TypeScript checking, and non-failing
-content style warnings. Style warnings print last so they remain visible in
-local and pre-commit output.
+If the preview process exits, the dev watcher stays running and retries after the next successful source or config change. Fix the error and save again; there is no need to restart the whole command. To run a separate preview, pass Zensical serve options, for example `bun run dev --dev-addr 127.0.0.1:8001`.
 
 ```bash
 bun run build
@@ -79,6 +73,10 @@ bun run fix
 
 Runs the header fixer script, currently `scripts/fix-headers.ts`.
 
+## Verification
+
+Run `bun run check` for the test suite, TypeScript checks, and non-failing content style warnings. The integration test builds the site and checks its rendered output against the source. Run `bun run check:site` after a build to verify the homepage and generated pages against the manifest. For individual checks, use `bun run test` (which sets a 60-second per-test timeout; pass `--timeout 60000` when calling `bun test` directly) or `bunx tsc -p tsconfig.json --noEmit`.
+
 ## Git Hooks
 
 This repo includes a tracked pre-commit hook in `../.githooks/pre-commit` that runs `bun run check` from `tools/`.
@@ -104,7 +102,7 @@ Important path settings:
 - `paths.partials`: shared Handlebars partials.
 - `paths.zensicalConfig`: site configuration used by dev and build.
 
-Generated files are tracked in the manifest named by `generated.manifest`, currently `.generated-markdown.json` inside `src/`. The generator removes files from the previous manifest before writing the next set, and it refuses to generate a file that would shadow a manual `content/` file.
+Generated files are tracked in the manifest named by `generated.manifest`, currently `.generated-markdown.json` inside `src/`. The generator removes obsolete files from the previous manifest after rendering, and it refuses to generate a file that would shadow a manual `content/` file.
 
 ## Page Pictographs
 
@@ -215,7 +213,21 @@ Generated definition pages render the FRD purpose first, then an **Important Rel
 
 ## Generated Subset Applicability
 
-Generated FRR subset sections render the source `subsets.*.applicability` metadata as compact labels immediately after the subset description. Certification types, classes, and affected parties are narrowed to the current generated mapping. For example, a 20x Class B reference page shows `20x` and `Class B`, while the complete ruleset reference keeps every applicable type and class. Certification paths are shown as supplied by the rules source because generated mappings do not currently filter by path.
+Mappings with `source.providerProfile` render the rules CLI export for that certification type and the single selected class. The site build passes the same parsed documents to Sources and Markdown. Standalone Markdown generation invokes the CLI in the configured rules checkout. Provider ruleset pages and indexes take FRR membership from the export, KSI pages group its indicators by force, and Rev5 pages join its CTL entries to the vendored OSCAL catalog.
+
+For broader mappings, generated FRR subset sections show the effective applicability of their included rules. Frameworks, paths, and actors come from subset metadata. Class membership comes from the subset unless `varies_by_class.<class>.applicable` explicitly sets it to `true` or `false`. A missing class variant inherits subset membership, and `MAY` is still applicable. The flag changes only class membership. Rule pages, reference counts, summaries, and link targets use the same selection logic; empty subsets are omitted. Class A uses this shared pipeline without a companion page.
+
+Certification types, classes, and audiences in the labels are narrowed to the current mapping. Empty subset class lists retain class-independent behavior when no membership flags are supplied. Certification paths are displayed but are not mapping filters.
+
+## FRR and KSI class content
+
+Resolve each class independently before rendering: start with top-level content, then replace each field supplied by that class's variant. Missing variants inherit all top-level content. Arrays and objects replace the entire field, without concatenation or recursive merging. Fields absent at both levels remain absent.
+
+The supported fields are `statement`, `following_information`, `following_information_bullets`, `force`, `notes`, `schema`, `note`, `artifacts`, `timeframe_type`, `timeframe_num`, `timeframe_num_min`, `timeframe_num_max`, `rev5_controls_list`, `pain_timeframes`, and `effective_date`. The resolver is in `scripts/class-content.ts`; a test checks its fields against the local schema.
+
+FRR entries label their applicable classes separately from force. Single-class pages render resolved content directly. Shared pages render common effective content once, with class-specific forces when needed; differing effective content appears in class tabs. Each tab includes inherited fields. FRD does not use class resolution. CTL guidance and parameters retain their separate common/class rendering contract.
+
+Provider certification landing pages in `content/providers/20x/index.md` and `content/providers/rev5/index.md` link to the Provider-filtered class references. Class-specific rulesets, KSI pages, and Rev5 control references are generated beneath those paths in class subdirectories. The framework landing pages remain manual; only the class indexes are generated. The Ruleset Reference retains complete rulesets and the full control reference. All-class deadline pages link to the complete rulesets when no audience-specific all-class destination exists.
 
 ## Generated KSI Pages
 
@@ -223,8 +235,8 @@ Add an entry to `generated.ksiDocuments` in `config.json`:
 
 ```json
 {
-  "id": "provider-20x-key-security-indicators",
-  "output": "providers/20x/key-security-indicators/{KSI}.md",
+  "id": "ksi-themes",
+  "output": "reference/ksi-themes/{KSI}.md",
   "outputMode": "themes",
   "definitionsHref": "../../../definitions/",
   "source": {
@@ -263,7 +275,9 @@ KSI mapping fields:
 - `source.collection`: must be `KSI`.
 - `source.theme`: one KSI theme key from the rules JSON, such as `CMT`.
 - `source.themes`: an array of KSI theme keys, such as `["CMT", "IAM"]`, or `"ALL"` to process every KSI theme.
-- `source.classes`: optional certification classes, such as `["B"]`. When present, indicators with `varies_by_class` render only the selected class variant.
+- `source.classes`: optional certification classes, such as `["B"]`. KSI pages display the selected classes' resolved `force` values; mappings without a class filter display A, B, and C. Class D is not displayed.
+
+KSI pages render **Required Key Security Indicators** before **Optional Key Security Indicators**, retaining theme and individual indicator headings. An indicator is required if any displayed class has `MUST`; otherwise it is optional (`MAY`). Each indicator appears once with labeled class forces and resolved content; differing class content uses class tabs. Empty groups are omitted. Missing or unsupported forces fail generation rather than silently classifying the indicator.
 
 ## Generated Rev5 Control Guidance Pages
 
@@ -288,8 +302,8 @@ Use `outputMode: "families"` to generate one page per selected control family:
 
 ```json
 {
-  "id": "provider-rev5-controls",
-  "output": "providers/rev5/controls/{family}.md",
+  "id": "control-families",
+  "output": "reference/control-guidance/{family}.md",
   "outputMode": "families",
   "template": "templates/rev5-controls.hbs",
   "source": {
@@ -309,6 +323,8 @@ Mapping fields:
 - `emptyBehavior`: `write` keeps an empty page and `skip` omits it.
 - `source.collection`: must be `CTL`.
 - `source.families`: an array of CTL family keys or `"ALL"`.
+
+CTL entries can contain only class metadata. Each control shows **FedRAMP Rev5 Baselines** labels only for classes whose CTL force is `MUST`. Classes with `MAY` are omitted. **Must Be Assessed Annually** labels appear only for classes whose `assess_yearly_by_class` value is true; false values produce no label. Empty label groups are omitted. The full reference and provider guidance pages share this presentation. Tests compare forces with the `FRC-CSF-BSL` control lists and annual flags with `IVV-CSF-AIA`, normalizing base controls and enhancements separately. CTL common and class-specific guidance and parameters remain separate; they do not use FRR/KSI field replacement.
 
 The generated page groups controls under the human-readable NIST family title. Each control includes the NIST statement, catalog and OSCAL versions, FedRAMP guidance, class-specific tabs when `varies_by_class` is present, and FedRAMP parameter IDs, NIST assignment labels, and values.
 
@@ -337,11 +353,18 @@ Add one mapping to `generated.fullControlReferenceDocuments`:
 ```
 
 This mapping generates `index.md` plus one page for each selected OSCAL family.
-Unlike `generated.controlDocuments`, it includes every active catalog control
-and enhancement. Withdrawn entries are omitted. Each control shows:
+Without a class filter, this mapping includes every active catalog control
+and enhancement. Withdrawn entries are omitted. Add `source.classes: ["B"]`,
+`["C"]`, or `["D"]` to generate a class-specific reference containing only controls
+with `MUST` for that class. These mappings retain common guidance and parameters,
+show only the selected class variants and labels, and omit empty families.
+The configured provider class references live under `providers/rev5/{class}/controls/`.
+
+One unfiltered mapping supplies the canonical destinations for rule and KSI
+control links. Additional class-filtered mappings do not change those destinations. Each control shows:
 
 - The original NIST statement.
-- Class B, C, and D tags derived from `FRC-CSF-BSL`.
+- Class B, C, and D baseline labels derived from CTL `varies_by_class.<class>.force: MUST`, with separate labels for true annual-assessment flags.
 - Any root-level or class-specific FedRAMP guidance and parameters from `CTL`.
 - A stable control anchor and a corresponding myctrl.tools link.
 - An italic statement inside the control quote when no FedRAMP-specific guidance or parameters exist.
@@ -403,16 +426,18 @@ Summary mappings use the same `source.documents`, `source.ignoreDocuments`, `sou
 
 ## Generated FRR Reference Index
 
+Production generates class indexes only. Complete rulesets appear directly in the Ruleset Reference navigation; its landing page is maintained in `content/reference/index.md`. Trigram collection links can use `page` for a manual page instead of `mappingId` for generated content.
+
 Add an entry to `generated.referenceIndexDocuments` in `config.json`:
 
 ```json
 {
-  "id": "complete-ruleset-reference-index",
+  "id": "example-ruleset-index",
   "title": "Complete Ruleset Reference",
   "description": "This section contains the entire Consolidated Rules for 2026 as a standalone reference for each ruleset.",
   "purpose": "This content allows folks to see the full rules together without them broken apart by stakeholder.",
   "introduction": "This section of the Consolidated Rules for 2026 contains each complete FedRAMP Ruleset with all related content in a single rule as an overall reference. The individual stakeholder sections of this site contain only the specific rules that apply in different circumstances for different stakeholders, while the reference rulesets are entirely unabridged.",
-  "output": "reference/index.md",
+  "output": "example-reference/index.md",
   "template": "templates/reference-index.hbs",
   "source": {
     "collection": "FRR",
@@ -423,9 +448,9 @@ Add an entry to `generated.referenceIndexDocuments` in `config.json`:
 
 Reference index mappings generate a table of FRR rulesets with links, status, subset and rule counts, and the most recent rule update date. Use `introduction` for the visible narrative text above the table. Use `source.documents: "ALL"` to include every FRR ruleset from the rules JSON; use `source.ignoreDocuments` to remove specific FRR keys after selection.
 
-Use `ruleDocumentMappingId` when the index should link to a generated ruleset mapping that does not live beside the index page. Use `ruleDocumentMappingIds` when one index row should link to multiple generated mappings, such as separate class-specific reference pages. Reference index mappings also support `source.types`, `source.classes`, `source.sections`, `source.affects`, `source.includeAll`, and `source.allPosition` so the table counts and links can match a filtered ruleset reference. When `source.classes` is present, only subsets whose `info.subsets.<key>.applicability.types` and `.classes` overlap the selected type and class are included.
+Use `ruleDocumentMappingId` when the index should link to a generated ruleset mapping that does not live beside the index page. Use `ruleDocumentMappingIds` when one index row should link to multiple generated mappings, such as separate class-specific reference pages. Reference index mappings also support `source.types`, `source.classes`, `source.sections`, `source.affects`, `source.includeAll`, and `source.allPosition` so the table counts and links can match a filtered ruleset reference. Counts and links use subset applicability with explicit per-class membership flags, and omit subsets with no matching rules.
 
-The complete ruleset reference is usually paired with rule document mappings that use `outputMode: "documents"` and `output: "reference/{FRR}.md"` so each FRR ruleset has a standalone generated page. Class-specific reference sections use the same pattern with outputs such as `reference/20x/a/{FRR}.md`.
+The complete ruleset reference is usually paired with rule document mappings that use `outputMode: "documents"` and `output: "reference/{FRR}.md"` so each FRR ruleset has a standalone generated page. Class-specific reference sections use the same pattern with outputs such as `providers/20x/a/{FRR}.md`.
 
 ## Generated Rule Pages
 
@@ -470,7 +495,7 @@ Mapping fields:
 - `source.documents`: an array of FRR keys, such as `["FSI", "ICP"]`, or `"ALL"` to process every FRR.
 - `source.ignoreDocuments`: optional array of FRR keys to remove after `source.document` or `source.documents` is resolved.
 - `source.types`: one or more certification types, such as `["20x"]` or `["rev5"]`.
-- `source.classes`: optional certification classes, such as `["A"]`. When present, generated ruleset pages include only subsets whose applicability includes the selected type and class, and `varies_by_class` output is trimmed to the selected class.
+- `source.classes`: optional certification classes, such as `["A"]`. When present, generated ruleset pages select rules by subset applicability and explicit class membership flags, omit empty subsets, and resolve effective content for the selected class.
 - `source.affects`: optional filter matched against each rule's `affects` list.
 - `source.sections`: optional list of subset keys to include, such as `["CSO", "CSX", "CSF"]`.
 - `source.includeAll`: include `data.all` rules with each selected type.
@@ -522,8 +547,7 @@ Mapping fields are the same as generated rule pages except `title` is required, 
 
 `generated.search.includedNavigationSections` lists navigation section paths from
 `zensical.toml` whose rule, KSI, and control pages remain searchable. The current
-sections are **Ruleset Reference → Complete Rulesets** and **Ruleset Reference →
-Other References**. Nested entries are included using exact Markdown path matches;
+section is **Ruleset Reference**, including the **Full Rev5 Control Reference**. Nested entries are included using exact Markdown path matches;
 a missing or ambiguous section fails generation.
 
 Other generated FRR, KSI, CTL, and full control reference pages receive
@@ -555,3 +579,23 @@ the full build before inspecting output; fixture builds use temporary directorie
 Run `bun run check` for the full gate. The configured Zensical build may need
 network access for fonts; a font-download failure is a build-environment failure,
 not a reason to weaken content assertions.
+
+## Collapsible navigation exceptions
+
+`project.extra.collapsible_navigation_indexes` in `zensical.toml` lists section index URLs that remain collapsible despite `navigation.sections`. The `overrides/partials/nav-item.html` override keeps their children available despite `navigation.prune` and opens them automatically only when active. The Full Rev5 Control Reference uses this exception. Compare this partial with the installed Zensical version when upgrading the theme.
+
+## Date-aware table rows
+
+Add `<span data-row-date="2027-01-01" hidden></span>` inside a table cell, alongside its normal visible date. The global `overrides/javascripts/date-rows.js` script colors only marked rows; use one marker per row. Invalid dates are ignored.
+
+Dates use the reader's local calendar day. More than 60 days ago is gray Neutral300; the preceding 60 days use Neutral200. Today through 60 days ahead uses Red300 (Alexandria); later dates use Magenta300 (Rosie). CSS blends these accents with the light/dark theme background. Visible dates remain unchanged and usable without JavaScript. Rows refresh on instant navigation, local midnight, and returning to the tab.
+
+For tables with several date columns, wrap date header text in `<span data-date-column>…</span>` and mark the default header with `data-date-default` as well. Place a date marker in each dated cell. Row colors follow the date column selected by Tablesort, or the default column when sorting another column or before sorting. Missing dates in the selected column remain uncolored. The script supplies ISO sort values to keep long-form dates and assessment-based grace dates in chronological order.
+
+`project.extra.expanded_navigation_children` lists class index URLs whose nested navigation groups start expanded. The class itself remains collapsible, and explicit `collapsible_navigation_indexes` exceptions keep their existing behavior.
+
+## LLM exports
+
+Zensical generates the page index `llms.txt` and a Markdown export beside each page’s HTML. The export hook in `scripts/llms-preprocess.py` checks whether the page has a source in `content/`. Generated rule-page Markdown points to [Sources for agents](../content/sources/index.md#agents) using the configured site URL; links in the index description are relative to the index. The machine icon on the HTML page links to the same section.
+
+Build and preview run `scripts/build-llms.ts` to assemble `llms-full.txt` from the manually maintained Markdown in source-path order. Each entry includes its source path, title, and published page URL. Inspect both text files in `../html/` after building. Check the deployed URLs separately when verifying publication.

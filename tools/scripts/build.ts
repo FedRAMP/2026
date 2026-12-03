@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
 import { rm } from "node:fs/promises";
 import path from "node:path";
+import { buildLlmCorpus } from "./build-llms";
+import { buildSources } from "./build-sources";
 import { buildMarkdown } from "./build-markdown";
 import {
   REPO_ROOT,
@@ -40,7 +42,9 @@ async function main(): Promise<void> {
   console.log(`Files copied: ${deploySummary.copiedFiles}`);
   console.log(`Deploy execution time: ${deploySummary.executionTimeMs}ms`);
 
-  const buildSummary = await buildMarkdown(config);
+  const profiles = await buildSources(config);
+  await buildLlmCorpus(config);
+  const buildSummary = await buildMarkdown(config, profiles);
   console.log(`Generated ${buildSummary.artifactCount} markdown files.`);
   for (const artifact of buildSummary.artifacts) {
     console.log(`- ${artifact.relativePath}`);

@@ -64,10 +64,11 @@ h3 {
     margin-left: 0.25rem;
 }
 
-.full-control-baselines .subset-applicability__label {
+.full-control-baselines .subset-applicability__label,
+.full-control-annual-assessment .subset-applicability__label {
     margin-right: 0.35rem;
     white-space: nowrap;
-    width: 9.75rem;
+    width: 11.5rem;
 }
 
 [data-md-color-scheme="slate"] .subset-applicability__tag {
@@ -142,4 +143,71 @@ h3 {
 /* get rid of the annoying triangle after previews */
 .md-typeset a[data-preview]::after {
   display: none;
+}
+
+/* Date-row accents: Atlassian Neutral300, Neutral200, Red300 (Alexandria),
+   Magenta300 (Rosie). Mix chromatic accents with the theme's canvas. */
+.md-typeset table tr[data-date-state="past"] {
+    --date-row-color: #DDDEE1;
+    --date-row-strength: 100%;
+}
+.md-typeset table tr[data-date-state="recent"] {
+    --date-row-color: #F0F1F2;
+    --date-row-strength: 100%;
+}
+.md-typeset table tr[data-date-state="upcoming"] {
+    --date-row-color: #FD9891;
+    --date-row-strength: 35%;
+}
+.md-typeset table tr[data-date-state="future"] {
+    --date-row-color: #F797D2;
+    --date-row-strength: 30%;
+}
+[data-md-color-scheme="slate"] .md-typeset table tr[data-date-state="past"] {
+    --date-row-strength: 16%;
+}
+[data-md-color-scheme="slate"] .md-typeset table tr[data-date-state="recent"] {
+    --date-row-strength: 8%;
+}
+[data-md-color-scheme="slate"] .md-typeset table tr[data-date-state="upcoming"],
+[data-md-color-scheme="slate"] .md-typeset table tr[data-date-state="future"] {
+    --date-row-strength: 18%;
+}
+.md-typeset table tr[data-date-state] > td {
+    background-color: color-mix(in srgb, var(--date-row-color) var(--date-row-strength), var(--md-default-bg-color));
+}
+
+/* Follow the active palette, including manual theme changes. */
+.md-logo img.theme-logo--dark {
+    display: none;
+}
+[data-md-color-scheme="slate"] .md-logo:has(img.theme-logo--dark) img.theme-logo--light {
+    display: none;
+}
+[data-md-color-scheme="slate"] .md-logo img.theme-logo--dark {
+    display: inline-block;
+}
+
+/* Give collapsible reference headings the same emphasis as fixed sections. */
+.md-nav__item--collapsible-section > .md-nav__container > .md-nav__link .md-ellipsis {
+    font-weight: 700;
+}
+
+.picto .machine-source {
+    position: relative;
+}
+
+.picto .machine-source:is(:hover, :focus-visible)::after {
+    content: attr(aria-label);
+    position: absolute;
+    z-index: 2;
+    inset-block-start: 100%;
+    inset-inline-start: 0;
+    width: max-content;
+    max-width: min(17rem, 75vw);
+    padding: .35rem .55rem;
+    background: var(--md-default-fg-color);
+    color: var(--md-default-bg-color);
+    font-size: .7rem;
+    line-height: 1.4;
 }

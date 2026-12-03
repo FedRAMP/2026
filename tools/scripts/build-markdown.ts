@@ -1,4 +1,12 @@
-import { access, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { providerDownload, providerTable, type ProviderDownload } from "./rule-downloads";
+import { exportProfile, publishedProviderClasses } from "./profile-export";
+import { writeIfChanged } from "./write-if-changed";
+import {
+  CLASS_CONTENT_FIELDS,
+  resolveClassContent,
+  applicableClasses,
+} from "./class-content";
+import { access, mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import Handlebars from "handlebars";
@@ -44,12 +52,14 @@ type SharedApplicabilityBucket = "all";
 type DataBucket = Version | SharedApplicabilityBucket;
 const ALL_VERSIONS: Version[] = ["20x", "rev5"];
 
-interface RulesDocument {
+export interface RulesDocument {
   info?: {
     title?: string;
     description?: string;
     version?: string;
+    meta?: { baseline?: string };
     last_updated?: string;
+    default_artifacts?: Record<string, string[]>;
   };
   FRD: DefinitionsSource;
   FRR: Record<string, RequirementDocumentSource>;
@@ -138,6 +148,7 @@ interface InfoSource {
 interface ChangeLogSource {
   date?: string;
   comment?: string;
+  issue?: string;
   prev?: string;
 }
 
@@ -165,6 +176,12 @@ type PainTimeframesSource =
   | Record<string, Record<string, PainTimeframeEntrySource>>;
 
 interface VariantSource {
+  applicable?: boolean;
+  force?: string;
+  schema?: RequirementSchemaSource;
+  artifacts?: Record<string, string[]>;
+  timeframe_num_min?: number | string;
+  timeframe_num_max?: number | string;
   statement?: string;
   following_information?: string[];
   following_information_bullets?: string[];
@@ -178,6 +195,8 @@ interface VariantSource {
 }
 
 interface NotificationSource {
+  optional?: boolean;
+  note?: string;
   party: string;
   method: "email" | "form" | "update" | "varies" | "web";
   target: string;
@@ -192,6 +211,11 @@ interface RequirementSchemaSource {
 
 interface RequirementEntrySource {
   name?: string;
+  force?: string;
+  artifacts?: Record<string, string[]>;
+  pain_timeframes?: PainTimeframesSource;
+  timeframe_num_min?: number | string;
+  timeframe_num_max?: number | string;
   statement?: string;
   following_information?: string[];
   following_information_bullets?: string[];
@@ -242,10 +266,7 @@ interface DefinitionEntrySource {
 interface RequirementDocumentSource {
   info: InfoSource;
   data: Partial<
-    Record<
-      DataBucket,
-      Record<string, Record<string, RequirementEntrySource>>
-    >
+    Record<DataBucket, Record<string, Record<string, RequirementEntrySource>>>
   >;
 }
 
@@ -265,11 +286,14 @@ interface ControlParameterSource {
 }
 
 interface ControlClassDataSource {
+  force?: string;
   guidance?: string[];
   parameters?: ControlParameterSource[];
 }
 
 interface ControlEntrySource extends ControlClassDataSource {
+  assess_yearly_by_class?: Record<string, boolean>;
+  updated?: ChangeLogSource[];
   varies_by_class?: Record<string, ControlClassDataSource>;
 }
 
@@ -297,6 +321,9 @@ interface PainTimeframeRowViewModel {
 }
 
 interface VariantViewModel {
+  schema?: RequirementSchemaViewModel;
+  force?: string;
+  artifacts: Array<{ label: string; items: string[] }>;
   title: string;
   statementParagraphs: string[];
   numberedItems: string[];
@@ -322,6 +349,8 @@ interface TermLinkViewModel {
 }
 
 interface NotificationViewModel {
+  optional: boolean;
+  note?: string;
   party: string;
   methodLabel: string;
   name: string;
@@ -336,15 +365,20 @@ interface RequirementSchemaViewModel {
 }
 
 interface RequirementViewModel {
+  applicableClasses?: string[];
+  painTimeframeColumns: PainTimeframeColumnViewModel[];
+  painTimeframeRows: PainTimeframeRowViewModel[];
+  force?: string;
+  artifacts: Array<{ label: string; items: string[] }>;
+  ksiRequired?: boolean;
+  hideForceMetadata?: boolean;
+  applicabilityNotes?: string[];
+  classForces?: Array<{ className: string; force: string }>;
   id: string;
   anchorId: string;
   title: string;
   formerId?: string;
-  changelog: Array<{
-    date: string;
-    comment: string;
-    previousValue?: string;
-  }>;
+  changelog: ReturnType<typeof toChangeLog>;
   statementParagraphs: string[];
   variantSections: VariantViewModel[];
   effectiveDateLines: Array<{ label: string; value: string }>;
@@ -370,11 +404,7 @@ interface DefinitionViewModel {
   anchorId: string;
   term: string;
   formerId?: string;
-  changelog: Array<{
-    date: string;
-    comment: string;
-    previousValue?: string;
-  }>;
+  changelog: ReturnType<typeof toChangeLog>;
   definitionParagraphs: string[];
   noteParagraphs: string[];
   notes: string[];
@@ -411,6 +441,10 @@ interface TableOfContentsEntryViewModel {
 }
 
 interface DeadlineRowViewModel {
+  dates: Record<
+    "optionalAdoption" | "obtain" | "maintain" | "graceEnds",
+    { date?: string; label: string }
+  >;
   shortName: string;
   displayName: string;
   href: string;
@@ -478,8 +512,7 @@ interface MissingRelatedRule {
 
 type RuleIndex = ReadonlyMap<string, RuleIndexEntry>;
 type FrrRuleSourceMappingConfig =
-  | RuleDocumentMappingConfig
-  | FrrCollectionDocumentMappingConfig;
+  RuleDocumentMappingConfig | FrrCollectionDocumentMappingConfig;
 type FrrDocumentSelectionMappingConfig = {
   id: string;
   source: {
@@ -534,6 +567,8 @@ interface ControlClassVariantViewModel extends ControlGuidanceViewModel {
 }
 
 interface ControlViewModel {
+  annualAssessmentClasses: string[];
+  changelog: ReturnType<typeof toChangeLog>;
   id: string;
   officialId: string;
   displayId: string;
@@ -606,7 +641,14 @@ interface TrigramRowViewModel {
   href?: string;
 }
 
+interface KsiGroupViewModel {
+  title: string;
+  sections: SectionViewModel[];
+}
+
 interface DocumentViewModel {
+  controlReferenceClasses: string[];
+  ksiGroups: KsiGroupViewModel[];
   searchExclude?: boolean;
   introduction?: string;
   title: string;
@@ -636,6 +678,7 @@ interface DocumentViewModel {
   controlFamilies: ControlFamilyViewModel[];
   controlCount: number;
   deadlineTables: DeadlineTableViewModel[];
+  providerRulesDownload?: { label: string; definitionsHref: string; table: string };
   referenceIndexRows: ReferenceIndexRowViewModel[];
   trigramRows: TrigramRowViewModel[];
   taggedDocumentSummaryRows: TaggedDocumentSummaryRowViewModel[];
@@ -823,34 +866,6 @@ function normalizeApplicabilityType(value: string): Version | undefined {
   return undefined;
 }
 
-function applicabilityTypesOverlapSelectedVersions(
-  applicability: SubsetApplicabilitySource | undefined,
-  versions: Version[],
-): boolean {
-  const applicabilityTypes = (applicability?.types ?? [])
-    .map(normalizeApplicabilityType)
-    .filter((value): value is Version => value !== undefined);
-
-  return (
-    applicabilityTypes.length > 0 &&
-    applicabilityTypes.some((value) => versions.includes(value))
-  );
-}
-
-function applicabilityClassesOverlapSelectedClasses(
-  applicability: SubsetApplicabilitySource | undefined,
-  classes: string[],
-): boolean {
-  const applicabilityClasses = (applicability?.classes ?? [])
-    .map(normalizeCertificationClass)
-    .filter(Boolean);
-
-  return (
-    applicabilityClasses.length > 0 &&
-    applicabilityClasses.some((value) => classes.includes(value))
-  );
-}
-
 function uniqueApplicabilityValues(values: string[]): string[] {
   const seen = new Set<string>();
   const uniqueValues: string[] = [];
@@ -944,63 +959,60 @@ function mergeApplicabilityGroups(
   }
 }
 
-function subsetMatchesSourceApplicability(
+function effectiveRuleApplicability(
+  subset: SubsetSource | undefined,
+  requirement: RequirementEntrySource,
+): SubsetApplicabilitySource {
+  const result: SubsetApplicabilitySource = {};
+  for (const key of ["types", "paths", "affects"] as const) {
+    if (subset?.applicability?.[key]?.length)
+      result[key] = subset.applicability[key];
+  }
+  const inherited = subset?.applicability?.classes;
+  // Empty subset class lists describe class-independent audiences.
+  if (
+    inherited?.length ||
+    Object.values(requirement.varies_by_class ?? {}).some(
+      (v) => typeof v.applicable === "boolean",
+    )
+  ) {
+    result.classes = applicableClasses(requirement, inherited);
+  }
+  return result;
+}
+
+function ruleMatchesApplicability(
+  requirement: RequirementEntrySource,
   subset: SubsetSource | undefined,
   mapping: {
     id: string;
     source: {
+      providerProfile?: RuleType;
       types?: readonly RuleTypeSelection[];
       classes?: readonly string[];
       affects?: readonly string[];
     };
   },
 ): boolean {
-  const applicability = subset?.applicability;
-  if (!applicability) {
-    return true;
-  }
-
-  const applicabilityTypes = (applicability.types ?? [])
-    .map(normalizeApplicabilityType)
-    .filter((value): value is Version => value !== undefined);
-  if (
-    applicabilityTypes.length &&
-    !applicabilityTypesOverlapSelectedVersions(
-      applicability,
-      sourceVersions(mapping),
-    )
-  ) {
-    return false;
-  }
-
-  const classes = mappingClasses(mapping);
-  const applicabilityClasses = (applicability.classes ?? [])
-    .map(normalizeCertificationClass)
-    .filter(Boolean);
-  if (
-    classes.length &&
-    applicabilityClasses.length &&
-    !applicabilityClassesOverlapSelectedClasses(applicability, classes)
-  ) {
-    return false;
-  }
-
-  const affectedParties = mapping.source.affects ?? [];
-  const applicabilityAffectedParties = uniqueApplicabilityValues(
-    applicability.affects ?? [],
+  if (mapping.source.providerProfile) return true;
+  const effective = effectiveRuleApplicability(subset, requirement);
+  if (effective.classes?.length === 0) return false;
+  const dimensions = [
+    [effective.types, sourceVersions(mapping)],
+    [effective.classes, mappingClasses(mapping)],
+    [effective.affects, mapping.source.affects ?? []],
+  ] as const;
+  return (
+    dimensions.every(
+      ([values, selected]) =>
+        values === undefined ||
+        !selected.length ||
+        values.some((value) => matchesAny(value, [...selected])),
+    ) &&
+    requirementMatchesAffectedParties(requirement, [
+      ...(mapping.source.affects ?? []),
+    ])
   );
-  if (
-    affectedParties.length &&
-    applicabilityAffectedParties.length &&
-    !affectsFiltersOverlap(
-      applicabilityAffectedParties,
-      [...affectedParties],
-    )
-  ) {
-    return false;
-  }
-
-  return true;
 }
 
 function humanizeStatus(value?: string): string {
@@ -1015,7 +1027,9 @@ function isApplicable(entry?: EffectiveEntrySource): boolean {
   return Boolean(entry?.is && entry.is.toLowerCase() !== "no");
 }
 
-function commonEffectiveEntry(info: InfoSource): EffectiveEntrySource | undefined {
+function commonEffectiveEntry(
+  info: InfoSource,
+): EffectiveEntrySource | undefined {
   return info.effective;
 }
 
@@ -1046,7 +1060,7 @@ function flowsForVersions(info: InfoSource, versions: Version[]): FlowSource[] {
   ];
 }
 
-function slugifyTerm(term: string): string {
+export function slugifyTerm(term: string): string {
   return term
     .toLowerCase()
     .replace(/\s+/g, "-")
@@ -1113,7 +1127,7 @@ function buildDoNotLinkTermIndex(
   return terms;
 }
 
-function buildRuleIndex(rules: RulesDocument): RuleIndex {
+export function buildRuleIndex(rules: RulesDocument): RuleIndex {
   const index = new Map<string, RuleIndexEntry>();
 
   for (const [documentKey, document] of Object.entries(rules.FRR)) {
@@ -1144,7 +1158,7 @@ function buildRuleIndex(rules: RulesDocument): RuleIndex {
   return index;
 }
 
-function buildKsiIndex(rules: RulesDocument): KsiIndex {
+export function buildKsiIndex(rules: RulesDocument): KsiIndex {
   const index = new Map<string, KsiIndexEntry>();
 
   for (const [themeKey, theme] of Object.entries(rules.KSI)) {
@@ -1179,7 +1193,9 @@ function ruleSubsetMatchesMapping(
   subsetKey: string,
   mapping: FrrRuleSourceMappingConfig,
 ): boolean {
-  return !mapping.source.sections || mapping.source.sections.includes(subsetKey);
+  return (
+    !mapping.source.sections || mapping.source.sections.includes(subsetKey)
+  );
 }
 
 function renderRuleCandidatePath(
@@ -1240,7 +1256,7 @@ function addKsiPageCandidate(
 }
 
 function buildRulePageIndex(
-  rules: RulesDocument,
+  rulesFor: MappingRules,
   config: ToolConfig,
   ruleIndex: RuleIndex,
 ): RulePageIndex {
@@ -1261,15 +1277,20 @@ function buildRulePageIndex(
   ];
 
   for (const { mapping, relativePathForDocument } of mappings) {
+    const rules = rulesFor(mapping);
+    const entries = mapping.source.providerProfile ? buildRuleIndex(rules) : ruleIndex;
     if (mapping.source.collection !== "FRR") {
       continue;
     }
 
     for (const { key, document } of sourceDocuments(rules, mapping)) {
       const relativePath = relativePathForDocument(document);
-      const subsets = subsetsForVersions(document.info, mappingVersions(mapping));
+      const subsets = subsetsForVersions(
+        document.info,
+        mappingVersions(mapping),
+      );
 
-      for (const [id, rule] of ruleIndex) {
+      for (const [id, rule] of entries) {
         if (rule.documentKey !== key) {
           continue;
         }
@@ -1283,12 +1304,12 @@ function buildRulePageIndex(
         }
 
         if (
-          !subsetMatchesSourceApplicability(subsets[rule.subsetKey], mapping)
+          !ruleMatchesApplicability(
+            rule.requirement,
+            subsets[rule.subsetKey],
+            mapping,
+          )
         ) {
-          continue;
-        }
-
-        if (!requirementMatchesMapping(rule.requirement, mapping)) {
           continue;
         }
 
@@ -1306,7 +1327,9 @@ function buildRulePageIndex(
   return index;
 }
 
-function cloneRulePageIndex(rulePageIndex: RulePageIndex): Map<string, RulePageCandidate[]> {
+function cloneRulePageIndex(
+  rulePageIndex: RulePageIndex,
+): Map<string, RulePageCandidate[]> {
   const clonedIndex = new Map<string, RulePageCandidate[]>();
 
   for (const [ruleId, candidates] of rulePageIndex) {
@@ -1340,11 +1363,11 @@ function ruleMatchesRuleDocumentMapping(
   }
 
   const subsets = subsetsForVersions(document.info, mappingVersions(mapping));
-  if (!subsetMatchesSourceApplicability(subsets[rule.subsetKey], mapping)) {
-    return false;
-  }
-
-  return requirementMatchesMapping(rule.requirement, mapping);
+  return ruleMatchesApplicability(
+    rule.requirement,
+    subsets[rule.subsetKey],
+    mapping,
+  );
 }
 
 function ruleDocumentMappingRuleIds(
@@ -1356,7 +1379,9 @@ function ruleDocumentMappingRuleIds(
   const ruleIds = new Set<string>();
 
   for (const [ruleId, rule] of ruleIndex) {
-    if (ruleMatchesRuleDocumentMapping(rules, mapping, rule, selectedDocumentKeys)) {
+    if (
+      ruleMatchesRuleDocumentMapping(rules, mapping, rule, selectedDocumentKeys)
+    ) {
       ruleIds.add(ruleId);
     }
   }
@@ -1383,8 +1408,11 @@ function compareRelatedRuleIds(
   const leftRule = ruleIndex.get(leftRuleId);
   const rightRule = ruleIndex.get(rightRuleId);
   const leftDocument = leftRule ? rules.FRR[leftRule.documentKey] : undefined;
-  const rightDocument = rightRule ? rules.FRR[rightRule.documentKey] : undefined;
-  const leftDocumentName = leftDocument?.info.name ?? leftRule?.documentKey ?? "";
+  const rightDocument = rightRule
+    ? rules.FRR[rightRule.documentKey]
+    : undefined;
+  const leftDocumentName =
+    leftDocument?.info.name ?? leftRule?.documentKey ?? "";
   const rightDocumentName =
     rightDocument?.info.name ?? rightRule?.documentKey ?? "";
 
@@ -1492,7 +1520,8 @@ function relatedKsiIndicatorIdsForKsiMapping(
   ksiIndex: KsiIndex,
   mapping: KsiDocumentMappingConfig,
 ): Set<string> | undefined {
-  const ruleDocumentMappingId = mapping.relatedIndicatorsFromRuleDocumentMappingId;
+  const ruleDocumentMappingId =
+    mapping.relatedIndicatorsFromRuleDocumentMappingId;
   if (!ruleDocumentMappingId) {
     return undefined;
   }
@@ -1530,7 +1559,11 @@ function buildRelatedRulePageIndex(
     }
 
     const relativePath = normalizeGeneratedPath(mapping.relatedRulesOutput);
-    for (const ruleId of missingRelatedRuleIdsForMapping(rules, ruleIndex, mapping)) {
+    for (const ruleId of missingRelatedRuleIdsForMapping(
+      rules,
+      ruleIndex,
+      mapping,
+    )) {
       addRulePageCandidate(rulePageIndex, ruleId, {
         mappingId: mapping.id,
         relativePath,
@@ -1545,7 +1578,7 @@ function buildRelatedRulePageIndex(
 }
 
 function buildKsiPageIndex(
-  rules: RulesDocument,
+  rulesFor: MappingRules,
   config: ToolConfig,
   ruleIndex: RuleIndex,
   ksiIndex: KsiIndex,
@@ -1553,6 +1586,7 @@ function buildKsiPageIndex(
   const index = new Map<string, KsiPageCandidate[]>();
 
   for (const mapping of config.generated.ksiDocuments ?? []) {
+    const rules = rulesFor(mapping);
     if (mapping.source.collection !== "KSI") {
       continue;
     }
@@ -1706,8 +1740,7 @@ function resolveRelatedRuleHref(
     }))
     .sort(
       (left, right) => right.score - left.score || left.index - right.index,
-    )[0]
-    ?.candidate;
+    )[0]?.candidate;
 
   if (!bestCandidate) {
     return undefined;
@@ -1791,8 +1824,7 @@ function resolveRelatedKsiHref(
     }))
     .sort(
       (left, right) => right.score - left.score || left.index - right.index,
-    )[0]
-    ?.candidate;
+    )[0]?.candidate;
 
   if (!bestCandidate) {
     return undefined;
@@ -2116,9 +2148,9 @@ function buildFlowMermaidLines(
   const steps = (flow.steps ?? []).filter((step) => step.from || step.to);
   const nodeLabels = Array.from(
     new Set(
-      steps.flatMap((step) => [step.from, step.to]).filter((value): value is string =>
-        Boolean(value?.trim()),
-      ),
+      steps
+        .flatMap((step) => [step.from, step.to])
+        .filter((value): value is string => Boolean(value?.trim())),
     ),
   );
   const nodeIds = new Map(
@@ -2135,7 +2167,9 @@ function buildFlowMermaidLines(
     const outgoingSteps = steps.filter((step) => step.from === label);
     const incomingSteps = steps.filter((step) => step.to === label);
     const requirement = requirementIndex.get(label);
-    const displayLabel = requirement ? `${label}<br/>${requirement.title}` : label;
+    const displayLabel = requirement
+      ? `${label}<br/>${requirement.title}`
+      : label;
 
     lines.push(
       mermaidNodeShape(
@@ -2210,8 +2244,30 @@ function toChangeLog(updated: ChangeLogSource[] = []) {
     .map((entry) => ({
       date: entry.date ?? "Undated",
       comment: entry.comment ?? "",
+      issue: entry.issue,
       previousValue: entry.prev,
     }));
+}
+
+function formatEntryDuration(entry: VariantSource): string | undefined {
+  if (entry.timeframe_num !== undefined)
+    return formatDuration(entry.timeframe_type, entry.timeframe_num);
+  if (
+    entry.timeframe_num_min !== undefined &&
+    entry.timeframe_num_max !== undefined
+  ) {
+    return `${formatDuration(entry.timeframe_type, entry.timeframe_num_min)} to ${formatDuration(entry.timeframe_type, entry.timeframe_num_max)}`;
+  }
+  return undefined;
+}
+
+function artifactGroups(
+  artifacts?: Record<string, string[]>,
+): Array<{ label: string; items: string[] }> {
+  return Object.entries(artifacts ?? {}).map(([label, items]) => ({
+    label: label === "all" ? "" : label,
+    items,
+  }));
 }
 
 function formatDuration(
@@ -2258,8 +2314,10 @@ function painTimeframeColumnLabel(key: string): string {
 
 function painTimeframeColumnTooltip(key: string): string | undefined {
   const tooltips: Record<string, string> = {
-    irv_lev: "Likely Exploitable Vulnerability (LEV) + Internet-Reachable Vulnerability (IRV)",
-    nirv_lev: "Likely Exploitable Vulnerability (LEV) + Not Internet-Reachable Vulnerability (NIRV)",
+    irv_lev:
+      "Likely Exploitable Vulnerability (LEV) + Internet-Reachable Vulnerability (IRV)",
+    nirv_lev:
+      "Likely Exploitable Vulnerability (LEV) + Not Internet-Reachable Vulnerability (NIRV)",
     nlev: "Not Likely Exploitable Vulnerability (NLEV)",
   };
 
@@ -2277,7 +2335,10 @@ function normalizePainTimeframes(
     return {
       painTimeframeColumns: [
         { label: "LEV + IRV", tooltip: painTimeframeColumnTooltip("irv_lev") },
-        { label: "LEV + NIRV", tooltip: painTimeframeColumnTooltip("nirv_lev") },
+        {
+          label: "LEV + NIRV",
+          tooltip: painTimeframeColumnTooltip("nirv_lev"),
+        },
         { label: "NLEV", tooltip: painTimeframeColumnTooltip("nlev") },
       ],
       painTimeframeRows: painTimeframes.map((timeframe) => ({
@@ -2390,6 +2451,9 @@ function buildVariantViewModel(
 
   return {
     title,
+    force: entry.force,
+    schema: toRequirementSchema(entry.schema),
+    artifacts: artifactGroups(entry.artifacts),
     statementParagraphs: linkRelatedRuleReferenceParagraphs(
       entry.statement,
       relatedRuleIds,
@@ -2413,7 +2477,7 @@ function buildVariantViewModel(
       `${requirementId} ${title}`,
     ),
     effectiveDateLines: toDateLines(entry.effective_date),
-    timeframe: formatDuration(entry.timeframe_type, entry.timeframe_num),
+    timeframe: formatEntryDuration(entry),
     ...painTimeframes,
     noteParagraphs: linkRelatedRuleReferenceParagraphs(
       entry.note,
@@ -2438,29 +2502,6 @@ function buildVariantSections(
 ): VariantViewModel[] {
   const sections: VariantViewModel[] = [];
   const relatedRuleIds = entry.related;
-
-  for (const [className, classEntry] of Object.entries(
-    entry.varies_by_class ?? {},
-  )) {
-    if (
-      selectedClasses.length &&
-      !selectedClasses.includes(normalizeCertificationClass(className))
-    ) {
-      continue;
-    }
-
-    sections.push(
-      buildVariantViewModel(
-        `Class ${className.toUpperCase()}`,
-        classEntry,
-        relatedRuleIds,
-        ruleLinkContext,
-        controlLinkContext,
-        requirementId,
-        forceTermsDefinitionsHref,
-      ),
-    );
-  }
 
   for (const [levelName, levelEntry] of Object.entries(
     entry.varies_by_level ?? {},
@@ -2506,11 +2547,11 @@ function toNotifications(
       !href && target && target.toLowerCase() !== sourceName.toLowerCase()
         ? ` (${target})`
         : undefined;
-    const name = targetDetail
-      ? sourceName.replace(/[.!?]+$/, "")
-      : sourceName;
+    const name = targetDetail ? sourceName.replace(/[.!?]+$/, "") : sourceName;
 
     return {
+      optional: notification.optional === true,
+      note: notification.note?.trim(),
       party: notification.party,
       methodLabel: methodLabels[notification.method],
       name,
@@ -2572,7 +2613,120 @@ function buildTermLinks(
     }));
 }
 
+function renderedRuleClasses(
+  entry: RequirementEntrySource,
+  subset: SubsetSource | undefined,
+  mapping: FrrRuleSourceMappingConfig,
+): string[] {
+  const selected = mappingClasses(mapping);
+  if (mapping.source.providerProfile) return selected;
+  const effective = effectiveRuleApplicability(subset, entry).classes;
+  return (selected.length ? selected : (effective ?? [])).filter(
+    (c) => !effective || effective.includes(c),
+  );
+}
+
 function buildRequirementViewModel(
+  id: string,
+  entry: RequirementEntrySource,
+  definitionsRelativePath: string,
+  rulesRelativePath: string,
+  doNotLinkTerms: DoNotLinkTermIndex,
+  ruleLinkContext?: RuleLinkContext,
+  selectedClasses: string[] = [],
+  controlLinkContext?: ControlLinkContext,
+  linkStatementForceTerms = true,
+): RequirementViewModel {
+  const classes = selectedClasses.length
+    ? selectedClasses
+    : ["A", "B", "C", "D"];
+  if (!entry.varies_by_class) {
+    const model = buildResolvedRequirementViewModel(
+      id, entry, definitionsRelativePath, rulesRelativePath, doNotLinkTerms,
+      ruleLinkContext, selectedClasses, controlLinkContext, linkStatementForceTerms,
+    );
+    model.hideForceMetadata = linkStatementForceTerms;
+    if (ruleLinkContext && selectedClasses.length) model.applicableClasses = selectedClasses;
+    return model;
+  }
+  const resolved = classes.map((c) => resolveClassContent(entry, c));
+  const content = (value: RequirementEntrySource) =>
+    JSON.stringify(
+      CLASS_CONTENT_FIELDS.filter((key) => key !== "force").map(
+        (key) => value[key],
+      ),
+    );
+  const sameContent = resolved.every(
+    (value) => content(value) === content(resolved[0]!),
+  );
+  const base = sameContent ? resolved[0]! : { ...entry };
+  delete base.varies_by_class;
+  if (!sameContent) for (const key of CLASS_CONTENT_FIELDS) delete base[key];
+  const model = buildResolvedRequirementViewModel(
+    id,
+    base,
+    definitionsRelativePath,
+    rulesRelativePath,
+    doNotLinkTerms,
+    ruleLinkContext,
+    [],
+    controlLinkContext,
+    linkStatementForceTerms,
+  );
+  if (!sameContent) {
+    const links =
+      controlLinkContext ??
+      (ruleLinkContext
+        ? {
+            currentRelativePath: ruleLinkContext.currentRelativePath,
+            controlReferenceIndex: ruleLinkContext.controlReferenceIndex,
+          }
+        : undefined);
+    model.variantSections = [
+      ...resolved.map((value, index) =>
+        buildVariantViewModel(
+          `Class ${classes[index]}`,
+          value,
+          entry.related,
+          ruleLinkContext,
+          links,
+          id,
+          linkStatementForceTerms ? definitionsRelativePath : undefined,
+        ),
+      ),
+      ...model.variantSections,
+    ];
+  } else if (resolved.some((value) => value.force !== resolved[0]!.force)) {
+    model.force = undefined;
+    model.classForces = resolved.flatMap((value, index) =>
+      value.force ? [{ className: classes[index]!, force: value.force }] : [],
+    );
+  }
+  if (ruleLinkContext && selectedClasses.length)
+    model.applicableClasses = [...selectedClasses];
+  if (linkStatementForceTerms) {
+    model.hideForceMetadata = true;
+    const pageClasses = ruleLinkContext
+      ? mappingClasses(ruleLinkContext.currentMapping)
+      : selectedClasses;
+    model.applicabilityNotes = Object.entries(entry.varies_by_class ?? {})
+      .filter(
+        ([className]) =>
+          pageClasses.length !== 1 ||
+          pageClasses[0] === className.toUpperCase(),
+      )
+      .flatMap(([className, variant]) =>
+        variant.applicable === true
+          ? [`This rule also applies for Class ${className.toUpperCase()}.`]
+          : variant.applicable === false
+            ? [`This rule does not apply for Class ${className.toUpperCase()}.`]
+            : [],
+      );
+  }
+  return model;
+}
+
+function buildResolvedRequirementViewModel(
   id: string,
   entry: RequirementEntrySource,
   definitionsRelativePath: string,
@@ -2603,6 +2757,9 @@ function buildRequirementViewModel(
     title,
     formerId: entry.fka,
     changelog: toChangeLog(entry.updated),
+    force: entry.force,
+    artifacts: artifactGroups(entry.artifacts),
+    ...normalizePainTimeframes(entry.pain_timeframes),
     statementParagraphs: linkRelatedRuleReferenceParagraphs(
       entry.statement,
       relatedRuleIds,
@@ -2618,7 +2775,7 @@ function buildRequirementViewModel(
       forceTermsDefinitionsHref,
     ),
     effectiveDateLines: toDateLines(entry.effective_date),
-    timeframe: formatDuration(entry.timeframe_type, entry.timeframe_num),
+    timeframe: formatEntryDuration(entry),
     numberedItems: linkRelatedRuleReferencesInList(
       entry.following_information,
       relatedRuleIds,
@@ -2738,9 +2895,7 @@ function buildImportantRelatedTermViewModelsFromEntries(
     .map(([tag, terms]) => ({
       tag,
       anchorId: relatedTermsGroupAnchorId(tag),
-      terms: terms.sort((left, right) =>
-        left.label.localeCompare(right.label),
-      ),
+      terms: terms.sort((left, right) => left.label.localeCompare(right.label)),
     }));
 }
 
@@ -2849,9 +3004,7 @@ function resolveGeneratedOutputPath(
   return outputPath;
 }
 
-function configuredBuckets(
-  mapping: FrrRuleSourceMappingConfig,
-): DataBucket[] {
+function configuredBuckets(mapping: FrrRuleSourceMappingConfig): DataBucket[] {
   return configuredTypeBuckets(
     mappingVersions(mapping),
     mapping.source.includeAll,
@@ -2879,33 +3032,6 @@ function matchesAny(value: string, allowedValues: string[]): boolean {
 
 function affectsFiltersOverlap(left: string[], right: string[]): boolean {
   return left.some((value) => matchesAny(value, right));
-}
-
-function requirementMatchesMapping(
-  requirement: RequirementEntrySource,
-  mapping: FrrRuleSourceMappingConfig,
-): boolean {
-  if (!requirementMatchesSelectedClasses(requirement, mappingClasses(mapping))) {
-    return false;
-  }
-
-  return requirementMatchesAffectedParties(
-    requirement,
-    mapping.source.affects ?? [],
-  );
-}
-
-function requirementMatchesSelectedClasses(
-  requirement: RequirementEntrySource,
-  classes: string[],
-): boolean {
-  if (!classes.length || !requirement.varies_by_class) {
-    return true;
-  }
-
-  return Object.keys(requirement.varies_by_class).some((className) =>
-    classes.includes(normalizeCertificationClass(className)),
-  );
 }
 
 function requirementMatchesAffectedParties(
@@ -2945,10 +3071,6 @@ function buildConfiguredSectionViewModels(
       }
 
       const subset = subsets[subsetKey];
-      if (!subsetMatchesSourceApplicability(subset, mapping)) {
-        continue;
-      }
-
       const section = sections.get(subsetKey) ?? {
         title: subset?.name ?? subsetKey,
         anchorId: sectionAnchorId(subsetKey, subset?.name ?? subsetKey),
@@ -2958,15 +3080,24 @@ function buildConfiguredSectionViewModels(
         ),
         isSubsetSection: true,
         descriptionParagraphs: splitParagraphs(subset?.description),
-        applicabilityGroups: subsetApplicabilityGroups(subset, mapping),
+        applicabilityGroups: [],
         requirements: [],
       };
 
       for (const [id, requirement] of Object.entries(requirements)) {
-        if (!requirementMatchesMapping(requirement, mapping)) {
+        if (
+          !ruleMatchesApplicability(requirement, subsets[subsetKey], mapping)
+        ) {
           continue;
         }
 
+        mergeApplicabilityGroups(
+          section.applicabilityGroups,
+          subsetApplicabilityGroups(
+            { applicability: effectiveRuleApplicability(subset, requirement) },
+            mapping,
+          ),
+        );
         section.requirements.push(
           buildRequirementViewModel(
             id,
@@ -2975,7 +3106,11 @@ function buildConfiguredSectionViewModels(
             rulesHref,
             doNotLinkTerms,
             ruleLinkContext,
-            mappingClasses(mapping),
+            renderedRuleClasses(
+              requirement,
+              subsets[subsetKey],
+              mapping,
+            ),
           ),
         );
       }
@@ -2995,9 +3130,11 @@ function documentHasRequirementAffecting(
   affects: string[],
   allowedSections?: string[],
 ): boolean {
-  if (!affects.length) {
-    return true;
-  }
+  const subsets = subsetsForVersions(document.info, versions);
+  const mapping = {
+    id: "audience-selection",
+    source: { types: versions, affects },
+  };
 
   for (const bucketName of configuredTypeBuckets(versions, true, "first")) {
     const bucket = document.data[bucketName];
@@ -3011,7 +3148,9 @@ function documentHasRequirementAffecting(
       }
 
       for (const requirement of Object.values(sectionRequirements)) {
-        if (requirementMatchesAffectedParties(requirement, affects)) {
+        if (
+          ruleMatchesApplicability(requirement, subsets[subsetKey], mapping)
+        ) {
           return true;
         }
       }
@@ -3046,12 +3185,9 @@ function buildDocumentGroupedSectionViewModel(
       }
 
       const subset = subsets[subsetKey];
-      if (!subsetMatchesSourceApplicability(subset, mapping)) {
-        continue;
-      }
-
       const matchingRequirements = Object.entries(sectionRequirements).filter(
-        ([, requirement]) => requirementMatchesMapping(requirement, mapping),
+        ([, requirement]) =>
+          ruleMatchesApplicability(requirement, subsets[subsetKey], mapping),
       );
       if (!matchingRequirements.length) {
         continue;
@@ -3059,7 +3195,12 @@ function buildDocumentGroupedSectionViewModel(
 
       mergeApplicabilityGroups(
         applicabilityGroups,
-        subsetApplicabilityGroups(subset, mapping),
+        matchingRequirements.flatMap(([, requirement]) =>
+          subsetApplicabilityGroups(
+            { applicability: effectiveRuleApplicability(subset, requirement) },
+            mapping,
+          ),
+        ),
       );
 
       for (const [id, requirement] of matchingRequirements) {
@@ -3071,7 +3212,11 @@ function buildDocumentGroupedSectionViewModel(
             rulesHref,
             doNotLinkTerms,
             ruleLinkContext,
-            mappingClasses(mapping),
+            renderedRuleClasses(
+              requirement,
+              subsets[subsetKey],
+              mapping,
+            ),
           ),
         );
       }
@@ -3146,7 +3291,10 @@ function filterIgnoredDocumentKeys(
   selectedDocumentKeys: string[],
   mappingLabel: string,
 ): string[] {
-  const ignoredDocumentKeys = normalizeIgnoredDocumentKeys(mapping, mappingLabel);
+  const ignoredDocumentKeys = normalizeIgnoredDocumentKeys(
+    mapping,
+    mappingLabel,
+  );
   if (!ignoredDocumentKeys.length) {
     return selectedDocumentKeys;
   }
@@ -3182,7 +3330,9 @@ function normalizeIgnoredDocumentKeys(
       );
     }
 
-    if (!ignoreDocuments.every((documentKey) => typeof documentKey === "string")) {
+    if (
+      !ignoreDocuments.every((documentKey) => typeof documentKey === "string")
+    ) {
       throw new Error(
         `${mappingLabel} "${mapping.id}" must specify source.ignoreDocuments as an array of FRR document keys.`,
       );
@@ -3335,6 +3485,8 @@ function ruleMappingMatchesDeadlineAudience(
   ruleMapping: RuleDocumentMappingConfig,
   deadlineMapping: DeadlineDocumentMappingConfig,
 ): boolean {
+  // Deadline pages cover all classes and need an equally broad destination.
+  if (mappingClasses(ruleMapping).length) return false;
   const deadlineAffects = deadlineMapping.source.affects ?? [];
   if (!deadlineAffects.length) {
     return true;
@@ -3363,38 +3515,58 @@ function matchingDeadlineRuleDocumentPath(
   config: ToolConfig,
   deadlineMapping: DeadlineDocumentMappingConfig,
 ): string {
-  const matchingRuleMapping = config.generated.ruleDocuments.find((ruleMapping) => {
-    if (ruleMapping.source.collection !== "FRR") {
-      return false;
-    }
+  const matchingRuleMapping = config.generated.ruleDocuments.find(
+    (ruleMapping) => {
+      if (ruleMapping.source.collection !== "FRR") {
+        return false;
+      }
 
-    if (!mappingVersions(ruleMapping).includes(version)) {
-      return false;
-    }
+      if (!mappingVersions(ruleMapping).includes(version)) {
+        return false;
+      }
 
-    if (!ruleMappingMatchesDeadlineAudience(ruleMapping, deadlineMapping)) {
-      return false;
-    }
+      if (!ruleMappingMatchesDeadlineAudience(ruleMapping, deadlineMapping)) {
+        return false;
+      }
 
-    if (!ruleMappingIncludesSourceDocument(rules, ruleMapping, sourceDocument.key)) {
-      return false;
-    }
+      if (
+        !ruleMappingIncludesSourceDocument(
+          rules,
+          ruleMapping,
+          sourceDocument.key,
+        )
+      ) {
+        return false;
+      }
 
-    return documentHasRequirementAffecting(
-      sourceDocument.document,
-      [version],
-      ruleMapping.source.affects ?? [],
-      ruleMapping.source.sections,
+      return documentHasRequirementAffecting(
+        sourceDocument.document,
+        [version],
+        ruleMapping.source.affects ?? [],
+        ruleMapping.source.sections,
+      );
+    },
+  );
+
+  const targetMapping =
+    matchingRuleMapping ??
+    config.generated.ruleDocuments.find(
+      (candidate) =>
+        candidate.source.collection === "FRR" &&
+        !mappingClasses(candidate).length &&
+        !candidate.source.affects?.length &&
+        mappingVersions(candidate).includes(version) &&
+        ruleMappingIncludesSourceDocument(rules, candidate, sourceDocument.key),
     );
-  });
-
-  if (!matchingRuleMapping) {
-    return `providers/${version}/rules/${sourceDocument.document.info.web_name}.md`;
+  if (!targetMapping) {
+    throw new Error(
+      `Deadline mapping "${deadlineMapping.id}" has no all-class ruleset destination for ${sourceDocument.key}.`,
+    );
   }
 
   return normalizeGeneratedPath(
     renderRuleDocumentOutput(
-      matchingRuleMapping,
+      targetMapping,
       sourceDocument.document.info.web_name,
     ),
   );
@@ -3409,6 +3581,33 @@ function deadlineDate(
 
 function deadlineGraceEnds(entry: EffectiveEntrySource): string {
   return effectiveGraceEnds(entry.date);
+}
+
+function deadlineCell(
+  value: string,
+  dateValue = value,
+): { date?: string; label: string } {
+  const format = (iso: string) => {
+    const date = new Date(`${iso}T00:00:00Z`);
+    if (
+      !Number.isFinite(date.getTime()) ||
+      date.toISOString().slice(0, 10) !== iso
+    )
+      return iso;
+    return new Intl.DateTimeFormat("en-US", {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      timeZone: "UTC",
+    }).format(date);
+  };
+  return {
+    date:
+      /^\d{4}-\d{2}-\d{2}$/.test(dateValue) && format(dateValue) !== dateValue
+        ? dateValue
+        : undefined,
+    label: markdownTableCell(value.replace(/\b\d{4}-\d{2}-\d{2}\b/g, format)),
+  };
 }
 
 function deadlineDisplayName(info: InfoSource): string {
@@ -3427,20 +3626,6 @@ function referenceIndexBuckets(
     sourceVersions(mapping),
     mapping.source.includeAll,
     mapping.source.allPosition,
-  );
-}
-
-function requirementMatchesReferenceIndexMapping(
-  requirement: RequirementEntrySource,
-  mapping: ReferenceIndexDocumentMappingConfig,
-): boolean {
-  if (!requirementMatchesSelectedClasses(requirement, mappingClasses(mapping))) {
-    return false;
-  }
-
-  return requirementMatchesAffectedParties(
-    requirement,
-    mapping.source.affects ?? [],
   );
 }
 
@@ -3471,12 +3656,10 @@ function referenceIndexMatchingEntries(
         continue;
       }
 
-      if (!subsetMatchesSourceApplicability(subsets[subsetKey], mapping)) {
-        continue;
-      }
-
       for (const [ruleId, requirement] of Object.entries(requirements)) {
-        if (!requirementMatchesReferenceIndexMapping(requirement, mapping)) {
+        if (
+          !ruleMatchesApplicability(requirement, subsets[subsetKey], mapping)
+        ) {
           continue;
         }
 
@@ -3494,9 +3677,7 @@ function referenceIndexSubsetCount(
   return new Set(entries.map((entry) => entry.subsetKey)).size;
 }
 
-function referenceIndexRuleCount(
-  entries: Array<{ ruleId: string }>,
-): number {
+function referenceIndexRuleCount(entries: Array<{ ruleId: string }>): number {
   return new Set(entries.map((entry) => entry.ruleId)).size;
 }
 
@@ -3581,12 +3762,10 @@ function documentHasRequirementsForRuleMapping(
         continue;
       }
 
-      if (!subsetMatchesSourceApplicability(subsets[subsetKey], mapping)) {
-        continue;
-      }
-
       for (const requirement of Object.values(requirements)) {
-        if (requirementMatchesMapping(requirement, mapping)) {
+        if (
+          ruleMatchesApplicability(requirement, subsets[subsetKey], mapping)
+        ) {
           return true;
         }
       }
@@ -3596,7 +3775,9 @@ function documentHasRequirementsForRuleMapping(
   return false;
 }
 
-function ruleDocumentMappingLinkLabel(mapping: RuleDocumentMappingConfig): string {
+function ruleDocumentMappingLinkLabel(
+  mapping: RuleDocumentMappingConfig,
+): string {
   const classes = mappingClasses(mapping);
   if (classes.length === 1) {
     return `Class ${classes[0]}`;
@@ -3731,10 +3912,21 @@ function buildDeadlineRowViewModel(
   );
 
   return {
+    dates: {
+      optionalAdoption: deadlineCell(deadlineDate(entry, "optional_adoption")),
+      obtain: deadlineCell(deadlineDate(entry, "obtain")),
+      maintain: deadlineCell(deadlineDate(entry, "maintain")),
+      graceEnds: deadlineCell(
+        deadlineGraceEnds(entry),
+        effectiveDateValue(entry.date?.grace?.default),
+      ),
+    },
     shortName: markdownTableCell(document.info.short_name ?? ""),
     displayName: markdownTableCell(deadlineDisplayName(document.info)),
     href: rulesRelativePath,
-    optionalAdoption: markdownTableCell(deadlineDate(entry, "optional_adoption")),
+    optionalAdoption: markdownTableCell(
+      deadlineDate(entry, "optional_adoption"),
+    ),
     obtain: markdownTableCell(deadlineDate(entry, "obtain")),
     maintain: markdownTableCell(deadlineDate(entry, "maintain")),
     graceEnds: markdownTableCell(deadlineGraceEnds(entry)),
@@ -3761,8 +3953,9 @@ function buildDeadlineTables(
         mapping,
       ),
     }))
-    .filter((entry): entry is { index: number; row: DeadlineRowViewModel } =>
-      entry.row !== null
+    .filter(
+      (entry): entry is { index: number; row: DeadlineRowViewModel } =>
+        entry.row !== null,
     )
     .sort((left, right) => {
       if (!left.row.maintain && !right.row.maintain) {
@@ -3846,7 +4039,10 @@ function taggedSummaryApplicableRuleCount(
 ): number {
   const matchingRuleIds = new Set<string>();
   const allowedSections = mapping.source.sections;
-  const affects = mapping.source.affects ?? [];
+  const subsets = subsetsForVersions(
+    document.info,
+    taggedDocumentSummaryTypes(mapping),
+  );
 
   for (const bucketName of taggedDocumentSummaryBuckets(mapping)) {
     const bucket = document.data[bucketName];
@@ -3860,7 +4056,9 @@ function taggedSummaryApplicableRuleCount(
       }
 
       for (const [ruleId, requirement] of Object.entries(sectionRequirements)) {
-        if (requirementMatchesAffectedParties(requirement, affects)) {
+        if (
+          ruleMatchesApplicability(requirement, subsets[subsetKey], mapping)
+        ) {
           matchingRuleIds.add(ruleId);
         }
       }
@@ -3894,6 +4092,8 @@ function ruleMappingMatchesTaggedSummaryAudience(
   ruleMapping: RuleDocumentMappingConfig,
   summaryMapping: TaggedDocumentSummaryMappingConfig,
 ): boolean {
+  // Summary pages cover all classes and must not link to a single-class subset.
+  if (mappingClasses(ruleMapping).length) return false;
   const summaryAffects = summaryMapping.source.affects ?? [];
   if (!summaryAffects.length) {
     return true;
@@ -4043,7 +4243,9 @@ function buildConfiguredSections(
   if (documents.length === 1) {
     const [document] = documents;
     if (!document) {
-      throw new Error(`Rule document mapping "${mapping.id}" matched no FRR documents.`);
+      throw new Error(
+        `Rule document mapping "${mapping.id}" matched no FRR documents.`,
+      );
     }
 
     return buildConfiguredSectionViewModels(
@@ -4054,8 +4256,7 @@ function buildConfiguredSections(
     );
   }
 
-  const groupBy =
-    mapping.source.groupBy ?? "document";
+  const groupBy = mapping.source.groupBy ?? "document";
 
   if (groupBy === "document") {
     return documents
@@ -4101,20 +4302,21 @@ function buildDocumentContext(
     isKsiDocument: options.isKsiDocument ?? false,
     isControlDocument: options.isControlDocument ?? false,
     isControlFamilyDocument: options.isControlFamilyDocument ?? false,
-    isFullControlReferenceIndex:
-      options.isFullControlReferenceIndex ?? false,
-    isFullControlReferenceFamily:
-      options.isFullControlReferenceFamily ?? false,
+    isFullControlReferenceIndex: options.isFullControlReferenceIndex ?? false,
+    isFullControlReferenceFamily: options.isFullControlReferenceFamily ?? false,
     isDeadlineDocument: options.isDeadlineDocument ?? false,
     definitions: options.definitions ?? [],
     importantRelatedTerms: options.importantRelatedTerms ?? [],
     sections: options.sections ?? [],
     themeParagraphs: options.themeParagraphs ?? [],
     indicators: options.indicators ?? [],
+    ksiGroups: options.ksiGroups ?? [],
     controlCatalog: options.controlCatalog,
     controlFamilies: options.controlFamilies ?? [],
     controlCount: options.controlCount ?? 0,
+    controlReferenceClasses: options.controlReferenceClasses ?? [],
     deadlineTables: options.deadlineTables ?? [],
+    providerRulesDownload: options.providerRulesDownload,
     referenceIndexRows: options.referenceIndexRows ?? [],
     trigramRows: options.trigramRows ?? [],
     taggedDocumentSummaryRows: options.taggedDocumentSummaryRows ?? [],
@@ -4180,21 +4382,29 @@ function generatedArtifactAffectedParties(
   return [];
 }
 
-function pictographSpan(
+export function pictographSpan(
   config: ToolConfig,
+  relativePath: string,
   source: GeneratedDocumentSource = "machine",
 ): string {
   const sourcePictograph = config.pictographs.source[source];
   const sourceTooltip = config.pictographs.tooltips[source];
 
   if (!sourcePictograph) {
-    throw new Error(`Unsupported generated document pictograph source: ${source}`);
+    throw new Error(
+      `Unsupported generated document pictograph source: ${source}`,
+    );
   }
 
   if (!sourceTooltip) {
     throw new Error(`Missing generated document pictograph tooltip: ${source}`);
   }
 
+  if (source === "machine") {
+    const label = markdownAttributeValue(sourceTooltip);
+    const sources = path.posix.relative(path.posix.dirname(relativePath), "sources/index.md");
+    return `<span class="picto">[${sourcePictograph}](${sources}#agents){ .machine-source aria-label="${label}" }</span>`;
+  }
   return `<span class="picto">${pictographWithTooltip(
     sourcePictograph,
     sourceTooltip,
@@ -4271,7 +4481,8 @@ function frontmatterScalarValue(
     return undefined;
   }
 
-  const value = frontmatterLines[keyIndex]?.match(keyPattern)?.[1]?.trim() ?? "";
+  const value =
+    frontmatterLines[keyIndex]?.match(keyPattern)?.[1]?.trim() ?? "";
   const blockScalarMatch = value.match(/^([>|])[-+]?$/);
   if (blockScalarMatch?.[1]) {
     const blockLines: string[] = [];
@@ -4356,7 +4567,7 @@ function renderContentPictographSpan(
   return [
     ...lines.slice(0, frontmatterEndIndex + 1),
     "",
-    pictographSpan(config, picto.source),
+    pictographSpan(config, relativePath, picto.source),
     "",
     ...bodyLines,
   ].join("\n");
@@ -4400,15 +4611,19 @@ async function renderContentPictographs(config: ToolConfig): Promise<void> {
   for (const relativePath of markdownPaths) {
     const markdownPath = path.join(srcPath, relativePath);
     const contents = await readFile(markdownPath, "utf8");
-    const rendered = renderContentPictographSpan(relativePath, contents, config);
+    const rendered = renderContentPictographSpan(
+      relativePath,
+      contents,
+      config,
+    );
 
     if (rendered !== contents) {
-      await writeFile(markdownPath, rendered, "utf8");
+      await writeIfChanged(markdownPath, rendered);
     }
   }
 }
 
-function renderRuleDocumentOutput(
+export function renderRuleDocumentOutput(
   mapping: RuleDocumentMappingConfig,
   documentKey?: string,
 ): string {
@@ -4479,9 +4694,7 @@ function buildPreviewIndex(artifacts: BuildArtifact[]): string {
       artifact.documentType === "FRR" &&
       artifact.relativePath.startsWith("rev5/"),
   );
-  const ksi = artifacts.filter((artifact) =>
-    artifact.relativePath.startsWith("providers/20x/key-security-indicators/"),
-  );
+  const ksi = artifacts.filter((artifact) => artifact.documentType === "KSI");
 
   const lines = [
     "# FedRAMP Rules Preview",
@@ -4550,7 +4763,10 @@ async function loadTemplate(
 export async function loadRules(
   config: ToolConfig = DEFAULT_CONFIG,
 ): Promise<RulesDocument> {
-  const source = await readFile(resolveToolPath(config.paths.rulesFile), "utf8");
+  const source = await readFile(
+    resolveToolPath(config.paths.rulesFile),
+    "utf8",
+  );
   return JSON.parse(source) as RulesDocument;
 }
 
@@ -4560,7 +4776,9 @@ function collectDefinitionDocumentArtifact(
   mapping: DefinitionDocumentMappingConfig,
 ): BuildArtifact | null {
   if (mapping.source.collection !== "FRD") {
-    throw new Error(`Unsupported source collection: ${mapping.source.collection}`);
+    throw new Error(
+      `Unsupported source collection: ${mapping.source.collection}`,
+    );
   }
 
   const definitionEntries = configuredDefinitionEntries(rules.FRD, mapping);
@@ -4588,7 +4806,7 @@ function collectDefinitionDocumentArtifact(
     documentType: "FRD",
     context: buildDocumentContext(title, {
       introduction: mapping.introduction,
-      pictoSpan: pictographSpan(config),
+      pictoSpan: pictographSpan(config, relativePath),
       tags: versionTags(definitionDocumentTypes(mapping)),
       purposeParagraphs: splitParagraphs(rules.FRD.info.purpose),
       effectiveEntries,
@@ -4707,7 +4925,7 @@ function indicatorMatchesKsiMapping(
     return false;
   }
 
-  return requirementMatchesSelectedClasses(indicator, mappingClasses(mapping));
+  return true;
 }
 
 function buildKsiIndicatorViewModels(
@@ -4717,23 +4935,69 @@ function buildKsiIndicatorViewModels(
   relatedIndicatorIds: ReadonlySet<string> | undefined,
   controlLinkContext: ControlLinkContext,
 ): RequirementViewModel[] {
+  const classes = mappingClasses(mapping);
+  const displayedClasses = classes.length ? classes : ["A", "B", "C"];
   return Object.entries(theme.indicators ?? {})
     .filter(([id, indicator]) =>
       indicatorMatchesKsiMapping(id, indicator, mapping, relatedIndicatorIds),
     )
-    .map(([id, indicator]) =>
-      buildRequirementViewModel(
-        id,
-        indicator,
-        mapping.definitionsHref ?? "definitions/",
-        "",
-        doNotLinkTerms,
-        undefined,
-        mappingClasses(mapping),
-        controlLinkContext,
-        false,
-      ),
-    );
+    .map(([id, indicator]) => {
+      const classForces = displayedClasses.map((className) => {
+        const force = mapping.source.providerProfile ? indicator.force : resolveClassContent(indicator, className).force;
+        if (force !== "MUST" && force !== "MAY") {
+          throw new Error(
+            `${id}: unsupported or missing effective force for Class ${className}: ${force}`,
+          );
+        }
+        return { className, force };
+      });
+      return {
+        ...buildRequirementViewModel(
+          id,
+          indicator,
+          mapping.definitionsHref ?? "definitions/",
+          "",
+          doNotLinkTerms,
+          undefined,
+          displayedClasses,
+          controlLinkContext,
+          false,
+        ),
+        classForces,
+        hideForceMetadata: displayedClasses.length === 1,
+        ksiRequired: classForces.some(({ force }) => force === "MUST"),
+      };
+    });
+}
+
+function buildKsiGroups(sections: SectionViewModel[]): KsiGroupViewModel[] {
+  const seenAnchors = new Set<string>();
+  return [true, false]
+    .map((required) => ({
+      title: required
+        ? "Required Key Security Indicators"
+        : "Optional Key Security Indicators",
+      sections: sections.flatMap((section) => {
+        const requirements = section.requirements.filter(
+          (entry) => entry.ksiRequired === required,
+        );
+        if (!requirements.length) return [];
+        // Keep the original theme anchor on its first appearance for incoming links.
+        const anchorId = seenAnchors.has(section.anchorId)
+          ? `${section.anchorId}-optional`
+          : section.anchorId;
+        seenAnchors.add(section.anchorId);
+        return [
+          {
+            ...section,
+            anchorId,
+            anchorAttribute: `{ #${anchorId} }`,
+            requirements,
+          },
+        ];
+      }),
+    }))
+    .filter((group) => group.sections.length);
 }
 
 function buildKsiThemeSectionViewModel(
@@ -4783,7 +5047,9 @@ function collectSingleKsiDocumentArtifact(
   controlReferenceIndex: ControlReferenceIndex,
 ): BuildArtifact | null {
   if (mapping.source.collection !== "KSI") {
-    throw new Error(`Unsupported source collection: ${mapping.source.collection}`);
+    throw new Error(
+      `Unsupported source collection: ${mapping.source.collection}`,
+    );
   }
 
   const relatedIndicatorIds = relatedKsiIndicatorIdsForKsiMapping(
@@ -4829,11 +5095,11 @@ function collectSingleKsiDocumentArtifact(
     documentType: "KSI",
     context: buildDocumentContext(title, {
       introduction: mapping.introduction,
-      pictoSpan: pictographSpan(config),
+      pictoSpan: pictographSpan(config, relativePath),
       tags: versionTags(["20x"]),
       isKsiDocument: true,
-      isRequirementsDocument: true,
       sections,
+      ksiGroups: buildKsiGroups(sections),
     }),
   };
 }
@@ -4848,7 +5114,9 @@ function collectThemeKsiDocumentArtifacts(
   controlReferenceIndex: ControlReferenceIndex,
 ): BuildArtifact[] {
   if (mapping.source.collection !== "KSI") {
-    throw new Error(`Unsupported source collection: ${mapping.source.collection}`);
+    throw new Error(
+      `Unsupported source collection: ${mapping.source.collection}`,
+    );
   }
 
   const relatedIndicatorIds = relatedKsiIndicatorIdsForKsiMapping(
@@ -4887,18 +5155,36 @@ function collectThemeKsiDocumentArtifacts(
       return {
         relativePath,
         outputPath: resolveGeneratedOutputPath(config, relativePath),
-        templatePath: resolveToolPath(mapping.template ?? config.paths.template),
+        templatePath: resolveToolPath(
+          mapping.template ?? config.paths.template,
+        ),
         mappingId: mapping.id,
         sourceDocument: key,
         title,
         documentType: "KSI",
         context: buildDocumentContext(title, {
           introduction: mapping.introduction,
-          pictoSpan: pictographSpan(config),
+          pictoSpan: pictographSpan(config, relativePath),
           tags: versionTags(["20x"]),
           isKsiDocument: true,
-          themeParagraphs: splitParagraphs(theme.theme),
           indicators,
+          ksiGroups: buildKsiGroups([
+            {
+              title: theme.name,
+              anchorId: sectionAnchorId(
+                theme.short_name ?? theme.id ?? key,
+                theme.name,
+              ),
+              anchorAttribute: sectionAnchorAttribute(
+                theme.short_name ?? theme.id ?? key,
+                theme.name,
+              ),
+              isSubsetSection: false,
+              descriptionParagraphs: splitParagraphs(theme.theme),
+              applicabilityGroups: [],
+              requirements: indicators,
+            },
+          ]),
         }),
       };
     })
@@ -4939,7 +5225,7 @@ function collectKsiDocumentArtifacts(
 }
 
 function collectConfiguredKsiDocumentArtifacts(
-  rules: RulesDocument,
+  rulesFor: MappingRules,
   config: ToolConfig,
   doNotLinkTerms: DoNotLinkTermIndex,
   ruleIndex: RuleIndex,
@@ -4948,7 +5234,7 @@ function collectConfiguredKsiDocumentArtifacts(
 ): BuildArtifact[] {
   return (config.generated.ksiDocuments ?? []).flatMap((mapping) =>
     collectKsiDocumentArtifacts(
-      rules,
+      rulesFor(mapping),
       config,
       mapping,
       doNotLinkTerms,
@@ -4964,7 +5250,9 @@ function sourceControlFamilyKeys(
   mapping: ControlDocumentMappingConfig,
 ): string[] {
   if (mapping.source.collection !== "CTL") {
-    throw new Error(`Unsupported source collection: ${mapping.source.collection}`);
+    throw new Error(
+      `Unsupported source collection: ${mapping.source.collection}`,
+    );
   }
 
   const selectedFamilies = mapping.source.families;
@@ -5030,10 +5318,12 @@ function controlCatalogMetadataViewModel(
 function fullControlReferenceMapping(
   config: ToolConfig,
 ): FullControlReferenceDocumentMappingConfig | undefined {
-  const mappings = config.generated.fullControlReferenceDocuments ?? [];
+  const mappings = (
+    config.generated.fullControlReferenceDocuments ?? []
+  ).filter((mapping) => !mapping.source.classes?.length);
   if (mappings.length > 1) {
     throw new Error(
-      `At most one generated.fullControlReferenceDocuments mapping is supported; found ${mappings.length}.`,
+      `At most one unfiltered generated.fullControlReferenceDocuments mapping may supply control links; found ${mappings.length}.`,
     );
   }
 
@@ -5045,7 +5335,9 @@ function selectedFullControlFamilyIds(
   catalog: OscalCatalog,
 ): string[] {
   if (mapping.source.collection !== "OSCAL") {
-    throw new Error(`Unsupported source collection: ${mapping.source.collection}`);
+    throw new Error(
+      `Unsupported source collection: ${mapping.source.collection}`,
+    );
   }
 
   if (mapping.source.families === "ALL") {
@@ -5160,6 +5452,43 @@ function buildControlGuidanceViewModel(
   };
 }
 
+function controlReferenceClasses(
+  mapping: FullControlReferenceDocumentMappingConfig,
+): string[] {
+  const classes = [
+    ...new Set((mapping.source.classes ?? []).map((c) => c.toUpperCase())),
+  ];
+  if (classes.some((c) => !["B", "C", "D"].includes(c))) {
+    throw new Error(
+      `Control reference mapping "${mapping.id}" must select only Rev5 Classes B, C, or D.`,
+    );
+  }
+  return classes;
+}
+
+function controlClassMetadata(
+  source: ControlEntrySource,
+  selectedClasses: string[] = [],
+): Pick<ControlViewModel, "baselineClasses" | "annualAssessmentClasses"> {
+  const baselineClasses: string[] = [];
+  const annualAssessmentClasses: string[] = [];
+  if (!source.varies_by_class && !source.assess_yearly_by_class)
+    return { baselineClasses, annualAssessmentClasses };
+  for (const key of ["b", "c", "d"]) {
+    if (selectedClasses.length && !selectedClasses.includes(key.toUpperCase())) continue;
+    const force = source.varies_by_class?.[key]?.force;
+    const annual = source.assess_yearly_by_class?.[key];
+    if ((force !== "MUST" && force !== "MAY") || typeof annual !== "boolean") {
+      throw new Error(
+        `CTL Class ${key.toUpperCase()} requires an explicit force and annual-assessment flag.`,
+      );
+    }
+    if (force === "MUST") baselineClasses.push(controlClassTitle(key));
+    if (annual) annualAssessmentClasses.push(controlClassTitle(key));
+  }
+  return { baselineClasses, annualAssessmentClasses };
+}
+
 function buildControlViewModel(
   controlId: string,
   source: ControlEntrySource,
@@ -5196,19 +5525,18 @@ function buildControlViewModel(
   );
 
   return {
+    ...controlClassMetadata(source),
+    changelog: toChangeLog(source.updated),
     id: controlId,
     officialId: control.officialId,
     displayId: displayOscalControlId(control.id),
     title: control.title,
     anchorId: slugifyHeading(`${controlId}-${control.title}`),
     statementLines: control.statementLines,
-    baselineClasses: [],
     externalUrl: myctrlControlUrl(control.id),
-    commonGuidance:
-      !commonGuidance.isEmpty ? commonGuidance : undefined,
+    commonGuidance: !commonGuidance.isEmpty ? commonGuidance : undefined,
     classVariants,
-    hasFedrampContent:
-      !commonGuidance.isEmpty || classVariants.length > 0,
+    hasFedrampContent: !commonGuidance.isEmpty || classVariants.length > 0,
   };
 }
 
@@ -5248,47 +5576,17 @@ function buildControlFamilyViewModels(
   });
 }
 
-function buildRev5BaselineClassIndex(
-  rules: RulesDocument,
-): ReadonlyMap<string, string[]> {
-  const baselineRequirement =
-    rules.FRR.FRC?.data.rev5?.CSF?.["FRC-CSF-BSL"];
-  if (!baselineRequirement?.varies_by_class) {
-    throw new Error(
-      "FRC-CSF-BSL class variants are required to build the full Rev5 control reference.",
-    );
-  }
-
-  const classesByControl = new Map<string, string[]>();
-  for (const className of ["b", "c", "d"]) {
-    const controlsList =
-      baselineRequirement.varies_by_class[className]?.rev5_controls_list;
-    if (!controlsList) {
-      throw new Error(
-        `FRC-CSF-BSL is missing the Class ${className.toUpperCase()} rev5_controls_list.`,
-      );
-    }
-
-    for (const controlIds of Object.values(controlsList)) {
-      for (const controlId of controlIds) {
-        const normalizedControlId = normalizeOscalControlId(controlId);
-        const classes = classesByControl.get(normalizedControlId) ?? [];
-        classes.push(`Class ${className.toUpperCase()}`);
-        classesByControl.set(normalizedControlId, classes);
-      }
-    }
-  }
-
-  return classesByControl;
-}
-
 function buildFullControlViewModel(
   control: OscalControl,
   source: ControlEntrySource,
   catalog: OscalCatalog,
-  baselineClasses: ReadonlyMap<string, string[]>,
+  selectedClasses: string[] = [],
 ): ControlViewModel {
   const classVariants = Object.entries(source.varies_by_class ?? {})
+    .filter(
+      ([key]) =>
+        !selectedClasses.length || selectedClasses.includes(key.toUpperCase()),
+    )
     .sort(
       ([left], [right]) =>
         classSortOrder(left) - classSortOrder(right) ||
@@ -5306,19 +5604,18 @@ function buildFullControlViewModel(
   );
 
   return {
+    ...controlClassMetadata(source, selectedClasses),
+    changelog: toChangeLog(source.updated),
     id: control.id,
     officialId: control.officialId,
     displayId: displayOscalControlId(control.id),
     title: control.title,
     anchorId: controlAnchorId(control.id),
     statementLines: control.statementLines,
-    baselineClasses: baselineClasses.get(control.id) ?? [],
     externalUrl: myctrlControlUrl(control.id),
-    commonGuidance:
-      !commonGuidance.isEmpty ? commonGuidance : undefined,
+    commonGuidance: !commonGuidance.isEmpty ? commonGuidance : undefined,
     classVariants,
-    hasFedrampContent:
-      !commonGuidance.isEmpty || classVariants.length > 0,
+    hasFedrampContent: !commonGuidance.isEmpty || classVariants.length > 0,
   };
 }
 
@@ -5327,49 +5624,67 @@ function buildFullControlFamilyViewModels(
   mapping: FullControlReferenceDocumentMappingConfig,
   catalog: OscalCatalog,
 ): ControlFamilyViewModel[] {
-  const baselineClasses = buildRev5BaselineClassIndex(rules);
+  const classes = controlReferenceClasses(mapping);
 
-  return selectedFullControlFamilyIds(mapping, catalog).map((familyId) => {
-    const family = catalog.families.get(familyId);
-    if (!family) {
-      throw new Error(
-        `Full control reference mapping "${mapping.id}" references unknown OSCAL family "${familyId}".`,
+  const families = mapping.source.providerProfile
+    ? Object.keys(rules.CTL)
+    : selectedFullControlFamilyIds(mapping, catalog);
+  return families
+    .map((familyId) => {
+      const family = catalog.families.get(familyId);
+      if (!family) {
+        throw new Error(
+          `Full control reference mapping "${mapping.id}" references unknown OSCAL family "${familyId}".`,
+        );
+      }
+
+      const relativePath = fullControlReferenceFamilyPath(
+        mapping,
+        family.title,
       );
-    }
+      const fedrampControls = rules.CTL[familyId] ?? {};
+      const selectedControls = mapping.source.providerProfile
+        ? Object.keys(fedrampControls).map((id) => {
+            const control = family.controls.get(id);
+            if (!control) throw new Error(`Missing OSCAL control ${familyId}/${id} for ${mapping.id}`);
+            return control;
+          })
+        : Array.from(family.controls.values()).filter((control) =>
+            control.status !== "withdrawn" && (!classes.length || classes.some(
+              (c) => fedrampControls[control.id]?.varies_by_class?.[c.toLowerCase()]?.force === "MUST",
+            )),
+          );
+      const controls = selectedControls
+        .map((control) =>
+          buildFullControlViewModel(
+            control,
+            fedrampControls[control.id] ?? {},
+            catalog,
+            classes,
+          ),
+        );
 
-    const relativePath = fullControlReferenceFamilyPath(mapping, family.title);
-    const fedrampControls = rules.CTL[familyId] ?? {};
-    const controls = Array.from(family.controls.values())
-      .filter((control) => control.status !== "withdrawn")
-      .map((control) =>
-        buildFullControlViewModel(
-          control,
-          fedrampControls[control.id] ?? {},
-          catalog,
-          baselineClasses,
-        ),
-      );
-
-    return {
-      id: family.id,
-      title: family.title,
-      anchorId: slugifyHeading(`${family.title}-${family.id}`),
-      href: relativePath,
-      controlCount: controls.length,
-      controls,
-    };
-  });
+      return {
+        id: family.id,
+        title: family.title,
+        anchorId: slugifyHeading(`${family.title}-${family.id}`),
+        href: relativePath,
+        controlCount: controls.length,
+        controls,
+      };
+    })
+    .filter((family) => !classes.length || family.controls.length > 0);
 }
 
 function collectFullControlReferenceArtifacts(
-  rules: RulesDocument,
+  rulesFor: MappingRules,
   config: ToolConfig,
   catalog: OscalCatalog,
 ): BuildArtifact[] {
   return (config.generated.fullControlReferenceDocuments ?? []).flatMap(
     (mapping) => {
       const families = buildFullControlFamilyViewModels(
-        rules,
+        rulesFor(mapping),
         mapping,
         catalog,
       );
@@ -5395,10 +5710,11 @@ function collectFullControlReferenceArtifacts(
         documentType: "CTL_REFERENCE",
         context: buildDocumentContext(mapping.title, {
           introduction: mapping.introduction,
-          pictoSpan: pictographSpan(config),
+          pictoSpan: pictographSpan(config, indexRelativePath),
           tags: versionTags(["rev5"]),
           isControlDocument: true,
           isFullControlReferenceIndex: true,
+          controlReferenceClasses: controlReferenceClasses(mapping),
           controlCatalog: controlCatalogMetadataViewModel(catalog.metadata),
           controlFamilies: indexFamilies,
           controlCount,
@@ -5426,11 +5742,12 @@ function collectFullControlReferenceArtifacts(
           documentType: "CTL_REFERENCE",
           context: buildDocumentContext(title, {
             introduction: mapping.introduction,
-            pictoSpan: pictographSpan(config),
+            pictoSpan: pictographSpan(config, relativePath),
             tags: versionTags(["rev5"]),
             isControlDocument: true,
             isControlFamilyDocument: true,
             isFullControlReferenceFamily: true,
+            controlReferenceClasses: controlReferenceClasses(mapping),
             controlCatalog: controlCatalogMetadataViewModel(catalog.metadata),
             controlFamilies: [family],
             controlCount: family.controlCount,
@@ -5468,7 +5785,7 @@ function collectSingleControlDocumentArtifact(
     documentType: "CTL",
     context: buildDocumentContext(title, {
       introduction: mapping.introduction,
-      pictoSpan: pictographSpan(config),
+      pictoSpan: pictographSpan(config, relativePath),
       tags: versionTags(["rev5"]),
       isControlDocument: true,
       controlCatalog: controlCatalogMetadataViewModel(catalog.metadata),
@@ -5501,7 +5818,7 @@ function collectFamilyControlDocumentArtifacts(
       documentType: "CTL",
       context: buildDocumentContext(title, {
         introduction: mapping.introduction,
-        pictoSpan: pictographSpan(config),
+        pictoSpan: pictographSpan(config, relativePath),
         tags: versionTags(["rev5"]),
         isControlDocument: true,
         isControlFamilyDocument: true,
@@ -5556,7 +5873,9 @@ function collectDeadlineDocumentArtifactsForMapping(
   mapping: DeadlineDocumentMappingConfig,
 ): BuildArtifact[] {
   if (mapping.source.collection !== "FRR") {
-    throw new Error(`Unsupported source collection: ${mapping.source.collection}`);
+    throw new Error(
+      `Unsupported source collection: ${mapping.source.collection}`,
+    );
   }
 
   const sourceDocumentEntries = sourceDeadlineDocuments(rules, mapping);
@@ -5587,13 +5906,15 @@ function collectDeadlineDocumentArtifactsForMapping(
       return {
         relativePath,
         outputPath: resolveGeneratedOutputPath(config, relativePath),
-        templatePath: resolveToolPath(mapping.template ?? config.paths.template),
+        templatePath: resolveToolPath(
+          mapping.template ?? config.paths.template,
+        ),
         mappingId: mapping.id,
         title,
         documentType: "DEADLINES",
         context: buildDocumentContext(title, {
           introduction: mapping.introduction,
-          pictoSpan: pictographSpan(config),
+          pictoSpan: pictographSpan(config, relativePath),
           tags: versionTags([version]),
           isDeadlineDocument: true,
           deadlineTables,
@@ -5618,7 +5939,9 @@ function collectTaggedDocumentSummaryArtifact(
   mapping: TaggedDocumentSummaryMappingConfig,
 ): BuildArtifact | null {
   if (mapping.source.collection !== "FRR") {
-    throw new Error(`Unsupported source collection: ${mapping.source.collection}`);
+    throw new Error(
+      `Unsupported source collection: ${mapping.source.collection}`,
+    );
   }
 
   const relativePath = normalizeGeneratedPath(mapping.output);
@@ -5649,7 +5972,7 @@ function collectTaggedDocumentSummaryArtifact(
     documentType: "FRR_TAGGED_SUMMARY",
     context: buildDocumentContext(mapping.title, {
       introduction: mapping.introduction,
-      pictoSpan: pictographSpan(config),
+      pictoSpan: pictographSpan(config, relativePath),
       tags: versionTags(taggedDocumentSummaryTypes(mapping)),
       taggedDocumentSummaryRows: rows,
       taggedDocumentSummaryStats: stats,
@@ -5662,7 +5985,9 @@ function collectTaggedDocumentSummaryArtifacts(
   config: ToolConfig,
 ): BuildArtifact[] {
   return (config.generated.taggedDocumentSummaries ?? [])
-    .map((mapping) => collectTaggedDocumentSummaryArtifact(rules, config, mapping))
+    .map((mapping) =>
+      collectTaggedDocumentSummaryArtifact(rules, config, mapping),
+    )
     .filter((artifact): artifact is BuildArtifact => artifact !== null);
 }
 
@@ -5670,9 +5995,12 @@ function collectReferenceIndexDocumentArtifact(
   rules: RulesDocument,
   config: ToolConfig,
   mapping: ReferenceIndexDocumentMappingConfig,
+  profile?: ProviderDownload,
 ): BuildArtifact | null {
   if (mapping.source.collection !== "FRR") {
-    throw new Error(`Unsupported source collection: ${mapping.source.collection}`);
+    throw new Error(
+      `Unsupported source collection: ${mapping.source.collection}`,
+    );
   }
 
   const sourceDocumentEntries = sourceReferenceIndexDocuments(rules, mapping);
@@ -5704,18 +6032,29 @@ function collectReferenceIndexDocumentArtifact(
       description: mapping.description,
       purpose: mapping.purpose,
       pictoSource: "machine",
-      pictoSpan: pictographSpan(config),
+      pictoSpan: pictographSpan(config, relativePath),
+      providerRulesDownload: profile && {
+        label: `${profile.type} Class ${profile.className}`,
+        definitionsHref: relativeGeneratedHref(relativePath, "sources/rules.md") + "#complete-rules-and-definitions",
+        table: providerTable([profile], relativePath),
+      },
       referenceIndexRows,
     }),
   };
 }
 
 function collectReferenceIndexDocumentArtifacts(
-  rules: RulesDocument,
+  rulesFor: MappingRules,
   config: ToolConfig,
+  profiles: ReadonlyMap<string, ProviderDownload>,
 ): BuildArtifact[] {
   return (config.generated.referenceIndexDocuments ?? [])
-    .map((mapping) => collectReferenceIndexDocumentArtifact(rules, config, mapping))
+    .map((mapping) =>
+      collectReferenceIndexDocumentArtifact(
+        rulesFor(mapping), config, mapping,
+        profiles.get(`${mapping.source.providerProfile}/${mappingClasses(mapping)[0]?.toLowerCase()}`),
+      ),
+    )
     .filter((artifact): artifact is BuildArtifact => artifact !== null);
 }
 
@@ -5758,13 +6097,10 @@ function buildFrrCollectionSectionViewModel(
       }
 
       const matchingRequirements = Object.entries(sectionRequirements).filter(
-        ([, requirement]) => requirementMatchesMapping(requirement, mapping),
+        ([, requirement]) =>
+          ruleMatchesApplicability(requirement, subsets[subsetKey], mapping),
       );
       if (!matchingRequirements.length) {
-        continue;
-      }
-
-      if (!subsetMatchesSourceApplicability(subsets[subsetKey], mapping)) {
         continue;
       }
 
@@ -5774,7 +6110,17 @@ function buildFrrCollectionSectionViewModel(
       );
       mergeApplicabilityGroups(
         applicabilityGroups,
-        subsetApplicabilityGroups(subsets[subsetKey], mapping),
+        matchingRequirements.flatMap(([, requirement]) =>
+          subsetApplicabilityGroups(
+            {
+              applicability: effectiveRuleApplicability(
+                subsets[subsetKey],
+                requirement,
+              ),
+            },
+            mapping,
+          ),
+        ),
       );
 
       for (const [id, requirement] of matchingRequirements) {
@@ -5786,7 +6132,11 @@ function buildFrrCollectionSectionViewModel(
             rulesHref,
             doNotLinkTerms,
             ruleLinkContext,
-            mappingClasses(mapping),
+            renderedRuleClasses(
+              requirement,
+              subsets[subsetKey],
+              mapping,
+            ),
           ),
         );
       }
@@ -5827,28 +6177,25 @@ function collectFrrCollectionDocumentArtifact(
   controlReferenceIndex: ControlReferenceIndex,
 ): BuildArtifact | null {
   if (mapping.source.collection !== "FRR") {
-    throw new Error(`Unsupported source collection: ${mapping.source.collection}`);
+    throw new Error(
+      `Unsupported source collection: ${mapping.source.collection}`,
+    );
   }
 
   const relativePath = normalizeGeneratedPath(mapping.output);
   const sourceDocumentEntries = sourceDocuments(rules, mapping);
   const sections = sourceDocumentEntries
     .map(({ document }) =>
-      buildFrrCollectionSectionViewModel(
-        document,
-        mapping,
-        doNotLinkTerms,
-        {
-          currentMapping: mapping,
-          currentRelativePath: relativePath,
-          ruleIndex,
-          rulePageIndex,
-          ksiIndex,
-          ksiPageIndex,
-          oscalCatalog,
-          controlReferenceIndex,
-        },
-      ),
+      buildFrrCollectionSectionViewModel(document, mapping, doNotLinkTerms, {
+        currentMapping: mapping,
+        currentRelativePath: relativePath,
+        ruleIndex,
+        rulePageIndex,
+        ksiIndex,
+        ksiPageIndex,
+        oscalCatalog,
+        controlReferenceIndex,
+      }),
     )
     .filter((section): section is SectionViewModel => section !== null);
 
@@ -5865,7 +6212,7 @@ function collectFrrCollectionDocumentArtifact(
     documentType: "FRR",
     context: buildDocumentContext(mapping.title, {
       introduction: mapping.introduction,
-      pictoSpan: pictographSpan(config),
+      pictoSpan: pictographSpan(config, relativePath),
       tags: versionTags(mappingVersions(mapping)),
       isRequirementsDocument: true,
       sections,
@@ -5915,33 +6262,34 @@ function collectSingleRuleDocumentArtifact(
   controlReferenceIndex: ControlReferenceIndex,
 ): BuildArtifact | null {
   if (mapping.source.collection !== "FRR") {
-    throw new Error(`Unsupported source collection: ${mapping.source.collection}`);
+    throw new Error(
+      `Unsupported source collection: ${mapping.source.collection}`,
+    );
   }
 
   const sourceDocumentEntries = sourceDocuments(rules, mapping);
   const firstDocument = sourceDocumentEntries[0]?.document;
   if (!firstDocument) {
-    throw new Error(`Rule document mapping "${mapping.id}" matched no FRR documents.`);
+    throw new Error(
+      `Rule document mapping "${mapping.id}" matched no FRR documents.`,
+    );
   }
 
   const documents = sourceDocumentEntries.map((entry) => entry.document);
   const versions = mappingVersions(mapping);
-  const relativePath = normalizeGeneratedPath(renderRuleDocumentOutput(mapping));
-  const sections = buildConfiguredSections(
-    documents,
-    mapping,
-    doNotLinkTerms,
-    {
-      currentMapping: mapping,
-      currentRelativePath: relativePath,
-      ruleIndex,
-      rulePageIndex,
-      ksiIndex,
-      ksiPageIndex,
-      oscalCatalog,
-      controlReferenceIndex,
-    },
+  const relativePath = normalizeGeneratedPath(
+    renderRuleDocumentOutput(mapping),
   );
+  const sections = buildConfiguredSections(documents, mapping, doNotLinkTerms, {
+    currentMapping: mapping,
+    currentRelativePath: relativePath,
+    ruleIndex,
+    rulePageIndex,
+    ksiIndex,
+    ksiPageIndex,
+    oscalCatalog,
+    controlReferenceIndex,
+  });
   if (!sections.length && mapping.emptyBehavior === "skip") {
     return null;
   }
@@ -5967,14 +6315,15 @@ function collectSingleRuleDocumentArtifact(
     outputPath: resolveGeneratedOutputPath(config, relativePath),
     templatePath: resolveToolPath(mapping.template ?? config.paths.template),
     mappingId: mapping.id,
-    sourceDocument: sourceDocumentEntries.length === 1
-      ? sourceDocumentEntries[0]?.key
-      : undefined,
+    sourceDocument:
+      sourceDocumentEntries.length === 1
+        ? sourceDocumentEntries[0]?.key
+        : undefined,
     title,
     documentType: "FRR",
     context: buildDocumentContext(title, {
       introduction: mapping.introduction,
-      pictoSpan: pictographSpan(config),
+      pictoSpan: pictographSpan(config, relativePath),
       tags: versionTags(versions),
       purposeParagraphs,
       tableOfContents: buildSectionTableOfContents(sections),
@@ -5999,7 +6348,9 @@ function collectDocumentRuleDocumentArtifacts(
   controlReferenceIndex: ControlReferenceIndex,
 ): BuildArtifact[] {
   if (mapping.source.collection !== "FRR") {
-    throw new Error(`Unsupported source collection: ${mapping.source.collection}`);
+    throw new Error(
+      `Unsupported source collection: ${mapping.source.collection}`,
+    );
   }
 
   return sourceDocuments(rules, mapping)
@@ -6036,14 +6387,16 @@ function collectDocumentRuleDocumentArtifacts(
       return {
         relativePath,
         outputPath: resolveGeneratedOutputPath(config, relativePath),
-        templatePath: resolveToolPath(mapping.template ?? config.paths.template),
+        templatePath: resolveToolPath(
+          mapping.template ?? config.paths.template,
+        ),
         mappingId: mapping.id,
         sourceDocument: key,
         title,
         documentType: "FRR",
         context: buildDocumentContext(title, {
           introduction: mapping.introduction,
-          pictoSpan: pictographSpan(config),
+          pictoSpan: pictographSpan(config, relativePath),
           tags: versionTags(versions),
           purposeParagraphs: splitParagraphs(document.info.purpose),
           tableOfContents: buildSectionTableOfContents(sections),
@@ -6081,10 +6434,8 @@ function buildRelatedRuleSections(
 
       return {
         relatedRule,
-        groupIndex:
-          groupIndex >= 0 ? groupIndex : configuredGroups.length,
-        group:
-          groupIndex >= 0 ? configuredGroups[groupIndex] : undefined,
+        groupIndex: groupIndex >= 0 ? groupIndex : configuredGroups.length,
+        group: groupIndex >= 0 ? configuredGroups[groupIndex] : undefined,
       };
     })
     .sort(
@@ -6115,7 +6466,7 @@ function buildRelatedRuleSections(
     const groupTitle =
       group?.title ??
       (configuredGroups.length
-        ? mapping.relatedRulesUngroupedTitle ?? "Other Related Rules"
+        ? (mapping.relatedRulesUngroupedTitle ?? "Other Related Rules")
         : undefined);
     const groupedSectionTitle = groupTitle
       ? `${groupTitle}: ${sectionTitle}`
@@ -6165,7 +6516,9 @@ function collectRelatedRuleDocumentArtifact(
   }
 
   if (mapping.source.collection !== "FRR") {
-    throw new Error(`Unsupported source collection: ${mapping.source.collection}`);
+    throw new Error(
+      `Unsupported source collection: ${mapping.source.collection}`,
+    );
   }
 
   const relatedRules = missingRelatedRulesForMapping(rules, ruleIndex, mapping);
@@ -6202,7 +6555,7 @@ function collectRelatedRuleDocumentArtifact(
     documentType: "FRR",
     context: buildDocumentContext(title, {
       introduction: mapping.introduction,
-      pictoSpan: pictographSpan(config),
+      pictoSpan: pictographSpan(config, relativePath),
       tags: versionTags(mappingVersions(mapping)),
       purposeParagraphs: [
         mapping.relatedRulesGroups?.length
@@ -6319,6 +6672,7 @@ function collectTrigramDocumentArtifacts(
       type: TrigramRowViewModel["type"],
       target: BuildArtifact | undefined,
       anchor?: string,
+      page?: string,
     ) => {
       if (identifiers.has(trigram)) {
         throw new Error(
@@ -6326,7 +6680,8 @@ function collectTrigramDocumentArtifacts(
         );
       }
       if (
-        target && anchor &&
+        target &&
+        anchor &&
         !target.context.sections.some((section) => section.anchorId === anchor)
       ) {
         throw new Error(
@@ -6341,7 +6696,9 @@ function collectTrigramDocumentArtifacts(
         href: target
           ? relativeGeneratedHref(relativePath, target.relativePath) +
             (anchor ? `#${anchor}` : "")
-          : undefined,
+          : page
+            ? relativeGeneratedHref(relativePath, page)
+            : undefined,
       });
     };
 
@@ -6352,11 +6709,18 @@ function collectTrigramDocumentArtifacts(
       targetFor(mapping.definitionDocumentMappingId),
     );
     for (const collection of mapping.collections) {
+      if (Boolean(collection.mappingId) === Boolean(collection.page)) {
+        throw new Error(
+          `Trigram ${collection.trigram} requires exactly one mappingId or page.`,
+        );
+      }
       addRow(
         collection.trigram,
         collection.name,
         "Collection",
-        targetFor(collection.mappingId),
+        collection.mappingId ? targetFor(collection.mappingId) : undefined,
+        undefined,
+        collection.page,
       );
     }
     const subsetTrigrams = new Set<string>();
@@ -6366,8 +6730,12 @@ function collectTrigramDocumentArtifacts(
         subsetOccurrences.set(key, (subsetOccurrences.get(key) ?? 0) + 1);
       }
     }
-    const ruleDocuments = Object.entries(rules.FRR).sort(([keyA, a], [keyB, b]) =>
-      (a.info.short_name ?? keyA).localeCompare(b.info.short_name ?? keyB, "en"),
+    const ruleDocuments = Object.entries(rules.FRR).sort(
+      ([keyA, a], [keyB, b]) =>
+        (a.info.short_name ?? keyA).localeCompare(
+          b.info.short_name ?? keyB,
+          "en",
+        ),
     );
     for (const [key, document] of ruleDocuments) {
       const trigram = document.info.short_name ?? key;
@@ -6411,7 +6779,7 @@ function collectTrigramDocumentArtifacts(
       context: buildDocumentContext(mapping.title, {
         description: mapping.description,
         pictoSource: "machine",
-        pictoSpan: pictographSpan(config),
+        pictoSpan: pictographSpan(config, relativePath),
         trigramRows: rows,
         introduction: mapping.introduction,
       }),
@@ -6419,10 +6787,51 @@ function collectTrigramDocumentArtifacts(
   });
 }
 
+type MappingRules = (mapping: {
+  id: string;
+  source: { providerProfile?: RuleType; classes?: string[] };
+}) => RulesDocument;
+
 export function collectArtifacts(
   rules: RulesDocument,
   config: ToolConfig = DEFAULT_CONFIG,
+  profiles?: ReadonlyMap<string, ProviderDownload>,
 ): BuildArtifact[] {
+  const downloads = new Map(profiles);
+  const scopedDocuments = new Map<string, RulesDocument>();
+  const rulesFor: MappingRules = (mapping) => {
+    const type = mapping.source.providerProfile;
+    if (!type) return rules;
+    const classes = mappingClasses(mapping);
+    if (classes.length !== 1) throw new Error(`${mapping.id} requires one provider profile class`);
+    const className = classes[0]!;
+    const key = `${type}/${className.toLowerCase()}`;
+    if (!publishedProviderClasses[type].includes(className.toLowerCase()))
+      throw new Error(`Provider profile ${key} is not published by this site`);
+    let document = scopedDocuments.get(key);
+    if (!document) {
+      let download = downloads.get(key);
+      if (!download) {
+        if (profiles) throw new Error(`Missing provider profile ${key} for ${mapping.id}`);
+        const { data, formatted } = exportProfile(config.paths.rulesFile, type, className);
+        download = providerDownload(type, className, data, formatted);
+        downloads.set(key, download);
+      }
+      const profile = download.data;
+      const collection = type === "20x" ? "KSI" : "CTL";
+      if (!profile.FRR || !profile[collection]) {
+        throw new Error(`Provider profile ${key} requires FRR and ${collection}`);
+      }
+      document = {
+        ...profile,
+        FRD: rules.FRD,
+        KSI: profile.KSI ?? {},
+        CTL: profile.CTL ?? {},
+      };
+      scopedDocuments.set(key, document);
+    }
+    return document;
+  };
   const artifacts: BuildArtifact[] = [];
   const oscalCatalog = configuredOscalCatalog(config);
   const controlReferenceIndex = buildControlReferenceIndex(
@@ -6432,8 +6841,8 @@ export function collectArtifacts(
   const doNotLinkTerms = buildDoNotLinkTermIndex(rules.FRD);
   const ruleIndex = buildRuleIndex(rules);
   const ksiIndex = buildKsiIndex(rules);
-  const ksiPageIndex = buildKsiPageIndex(rules, config, ruleIndex, ksiIndex);
-  const baseRulePageIndex = buildRulePageIndex(rules, config, ruleIndex);
+  const ksiPageIndex = buildKsiPageIndex(rulesFor, config, ruleIndex, ksiIndex);
+  const baseRulePageIndex = buildRulePageIndex(rulesFor, config, ruleIndex);
   const rulePageIndex = buildRelatedRulePageIndex(
     rules,
     config,
@@ -6444,7 +6853,7 @@ export function collectArtifacts(
   artifacts.push(...collectDefinitionDocumentArtifacts(rules, config));
   artifacts.push(
     ...collectConfiguredKsiDocumentArtifacts(
-      rules,
+      rulesFor,
       config,
       doNotLinkTerms,
       ruleIndex,
@@ -6456,15 +6865,11 @@ export function collectArtifacts(
     ...collectConfiguredControlDocumentArtifacts(rules, config, oscalCatalog),
   );
   artifacts.push(
-    ...collectFullControlReferenceArtifacts(
-      rules,
-      config,
-      oscalCatalog,
-    ),
+    ...collectFullControlReferenceArtifacts(rulesFor, config, oscalCatalog),
   );
   artifacts.push(...collectDeadlineDocumentArtifacts(rules, config));
   artifacts.push(...collectTaggedDocumentSummaryArtifacts(rules, config));
-  artifacts.push(...collectReferenceIndexDocumentArtifacts(rules, config));
+  artifacts.push(...collectReferenceIndexDocumentArtifacts(rulesFor, config, downloads));
   artifacts.push(
     ...collectFrrCollectionDocumentArtifacts(
       rules,
@@ -6482,7 +6887,7 @@ export function collectArtifacts(
   for (const mapping of config.generated.ruleDocuments) {
     artifacts.push(
       ...collectRuleDocumentArtifacts(
-        rules,
+        rulesFor(mapping),
         config,
         mapping,
         doNotLinkTerms,
@@ -6514,7 +6919,9 @@ export function collectArtifacts(
   const searchConfig = config.generated.search;
   const searchablePages = searchConfig
     ? searchableNavigationPages(
-        parseToml(readFileSync(resolveToolPath(config.paths.zensicalConfig), "utf8")),
+        parseToml(
+          readFileSync(resolveToolPath(config.paths.zensicalConfig), "utf8"),
+        ),
         searchConfig.includedNavigationSections,
       )
     : undefined;
@@ -6524,7 +6931,8 @@ export function collectArtifacts(
     ...artifact,
     context: {
       ...artifact.context,
-      searchExclude: searchablePages !== undefined &&
+      searchExclude:
+        searchablePages !== undefined &&
         searchContentTypes.has(artifact.documentType) &&
         !searchablePages.has(artifact.relativePath),
       tags: mergeGeneratedZensicalTags(
@@ -6570,8 +6978,15 @@ async function contentFileExists(
   config: ToolConfig,
   relativePath: string,
 ): Promise<boolean> {
-  const contentPath = path.resolve(resolveToolPath(config.paths.content), relativePath);
-  assertPathInside(resolveToolPath(config.paths.content), contentPath, "Content path");
+  const contentPath = path.resolve(
+    resolveToolPath(config.paths.content),
+    relativePath,
+  );
+  assertPathInside(
+    resolveToolPath(config.paths.content),
+    contentPath,
+    "Content path",
+  );
   return fileExists(contentPath);
 }
 
@@ -6603,10 +7018,14 @@ function assertUniqueGeneratedOutputs(artifacts: BuildArtifact[]): void {
   }
 }
 
-async function cleanupGeneratedFiles(config: ToolConfig): Promise<void> {
+async function cleanupGeneratedFiles(
+  config: ToolConfig,
+  retained: Set<string>,
+): Promise<void> {
   const manifest = await readGeneratedManifest(config);
 
   for (const relativePath of manifest.files) {
+    if (retained.has(relativePath)) continue;
     if (await contentFileExists(config, relativePath)) {
       continue;
     }
@@ -6626,20 +7045,22 @@ async function writeGeneratedManifest(
   };
 
   await mkdir(path.dirname(manifestPath), { recursive: true });
-  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+  await writeIfChanged(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-export async function buildMarkdown(config?: ToolConfig): Promise<BuildSummary> {
+export async function buildMarkdown(
+  config?: ToolConfig,
+  profiles?: ReadonlyMap<string, ProviderDownload>,
+): Promise<BuildSummary> {
   const toolConfig = config ?? (await loadToolConfig());
   const rules = await loadRules(toolConfig);
-  const artifacts = collectArtifacts(rules, toolConfig);
+  const artifacts = collectArtifacts(rules, toolConfig, profiles);
   const partialsDir = resolveToolPath(toolConfig.paths.partials);
   const templates = new Map<string, (context: DocumentViewModel) => string>();
 
-  await renderContentPictographs(toolConfig);
   assertUniqueGeneratedOutputs(artifacts);
   await assertNoContentCollisions(toolConfig, artifacts);
-  await cleanupGeneratedFiles(toolConfig);
+  const renderedArtifacts: Array<{ outputPath: string; rendered: string }> = [];
 
   for (const artifact of artifacts) {
     const template =
@@ -6648,10 +7069,17 @@ export async function buildMarkdown(config?: ToolConfig): Promise<BuildSummary> 
     templates.set(artifact.templatePath, template);
 
     const rendered = `${template(artifact.context).trim()}\n`;
-    await mkdir(path.dirname(artifact.outputPath), { recursive: true });
-    await writeFile(artifact.outputPath, rendered, "utf8");
+    renderedArtifacts.push({ outputPath: artifact.outputPath, rendered });
   }
 
+  await renderContentPictographs(toolConfig);
+  for (const { outputPath, rendered } of renderedArtifacts) {
+    await writeIfChanged(outputPath, rendered);
+  }
+  await cleanupGeneratedFiles(
+    toolConfig,
+    new Set(artifacts.map((a) => a.relativePath)),
+  );
   await writeGeneratedManifest(toolConfig, artifacts);
 
   return {

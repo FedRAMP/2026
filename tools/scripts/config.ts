@@ -60,6 +60,7 @@ export interface DefinitionDocumentMappingConfig {
 }
 
 export interface RuleDocumentSourceConfig {
+  providerProfile?: RuleType;
   collection: "FRR";
   document?: string;
   documents?: RuleDocumentSelection;
@@ -111,6 +112,7 @@ export interface FrrCollectionDocumentMappingConfig {
 }
 
 export interface KsiDocumentSourceConfig {
+  providerProfile?: RuleType;
   collection: "KSI";
   theme?: string;
   themes?: KsiThemeSelection;
@@ -147,7 +149,9 @@ export interface ControlDocumentMappingConfig {
 }
 
 export interface FullControlReferenceDocumentSourceConfig {
+  providerProfile?: RuleType;
   collection: "OSCAL";
+  classes?: string[];
   families: ControlFamilySelection;
 }
 
@@ -203,6 +207,7 @@ export interface TaggedDocumentSummaryMappingConfig {
 }
 
 export interface ReferenceIndexDocumentSourceConfig {
+  providerProfile?: RuleType;
   collection: "FRR";
   documents?: RuleDocumentSelection;
   ignoreDocuments?: string[];
@@ -241,7 +246,8 @@ export interface TrigramDocumentMappingConfig {
   collections: Array<{
     trigram: string;
     name: string;
-    mappingId: string;
+    mappingId?: string;
+    page?: string;
   }>;
 }
 
@@ -300,7 +306,14 @@ export function relativeToTools(absolutePath: string): string {
 // fallback behavior when no pyproject.toml is present (it varies across uv
 // versions and broke in CI), so call the venv binary directly instead.
 export function zensicalBinary(): string {
-  return path.join(TOOLS_DIR, ".venv", "bin", "zensical");
+  const binary = path.join(TOOLS_DIR, ".venv", "bin", "zensical");
+  const result = Bun.spawnSync([binary, "--version"]);
+  const version = result.stdout.toString().trim();
+  // Older versions silently discard the llmstxt preprocess setting.
+  if (result.exitCode !== 0 || !Bun.semver.satisfies(version, ">=0.1.3")) {
+    throw new Error("Markdown exports require Zensical 0.1.3 or later. From tools/, run uv pip install -r requirements.in.");
+  }
+  return binary;
 }
 
 export function toPosixPath(filePath: string): string {
@@ -320,5 +333,7 @@ export function assertPathInside(
     return;
   }
 
-  throw new Error(`${label} must stay inside ${parentDirectory}: ${targetPath}`);
+  throw new Error(
+    `${label} must stay inside ${parentDirectory}: ${targetPath}`,
+  );
 }

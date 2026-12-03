@@ -1,3 +1,4 @@
+import { normalizeOscalControlId } from "./oscal-catalog";
 import { expect, test } from "bun:test";
 import {
   assertManualCopy,
@@ -171,6 +172,24 @@ test("real-source clones rebuild after definition, date and baseline changes wit
   const { assertArtifactSource } =
     await import("./test-support/source-contract");
   const snapshot = structuredClone(await sources());
+  // Exercise source evolution only for the document types verified below.
+  // The full-site tests separately validate every production mapping.
+  Object.assign(snapshot.config.generated, {
+    fullControlReferenceDocuments: snapshot.config.generated.fullControlReferenceDocuments?.filter(
+      (mapping) => !mapping.source.providerProfile,
+    ),
+    // Deadlines need real all-class reference destinations.
+    ruleDocuments: snapshot.config.generated.ruleDocuments.filter(
+      (mapping) =>
+        !mapping.source.affects?.length && !mapping.source.classes?.length,
+    ),
+    ksiDocuments: [],
+    controlDocuments: [],
+    taggedDocumentSummaries: [],
+    referenceIndexDocuments: [],
+    frrCollectionDocuments: [],
+    trigramDocuments: [],
+  });
   const temp = await mkdtemp(path.join(tmpdir(), "source-evolution-"));
   try {
     Object.assign(snapshot.config.paths, {
@@ -190,6 +209,11 @@ test("real-source clones rebuild after definition, date and baseline changes wit
         JSON.stringify(snapshot.rules),
       );
       const summary = await buildMarkdown(snapshot.config);
+      for (const type of ["FRD", "DEADLINES", "CTL_REFERENCE"]) {
+        expect(summary.artifacts.some((a) => a.documentType === type)).toBe(
+          true,
+        );
+      }
       for (const artifact of summary.artifacts.filter((a) =>
         ["FRD", "DEADLINES", "CTL_REFERENCE"].includes(a.documentType),
       )) {
@@ -217,13 +241,17 @@ test("real-source clones rebuild after definition, date and baseline changes wit
     }
     const baseline =
       snapshot.rules.FRR.FRC!.data.rev5!.CSF!["FRC-CSF-BSL"]!.varies_by_class!;
-    const variant = Object.values(baseline).find((v) =>
+    const [className, variant] = Object.entries(baseline).find(([, v]) =>
       Object.values(v.rev5_controls_list ?? {}).some((ids) => ids.length),
     )!;
     const list = Object.values(variant.rev5_controls_list!).find(
       (ids) => ids.length,
     )!;
-    list.pop();
+    const removedControl = normalizeOscalControlId(list.pop()!);
+    const family = removedControl.split("-")[0]!;
+    snapshot.rules.CTL[family]![removedControl]!.varies_by_class![
+      className
+    ]!.force = "MAY";
     await buildAndVerify();
     delete definitions["FRD-SYNTHETIC"];
     await buildAndVerify();
