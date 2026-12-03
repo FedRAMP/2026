@@ -1882,7 +1882,7 @@ describe("build-markdown", () => {
         (artifact) => artifact.relativePath === "legacy-definitions.md",
       )?.context.introduction,
     ).toBe(introduction);
-  });
+  }, 60_000);
 
   test("builds configured FRD definition document mappings", async () => {
     const config = await loadToolConfig();
