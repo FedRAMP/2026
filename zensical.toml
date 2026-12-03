@@ -411,8 +411,8 @@ nav = [
   { "Source Data" = [
       "sources/index.md",
       { "Latest Rules (CR26.v33)" =  "sources/rules.md" },
-      { "LLMs Index (Text)" =  "../llms.txt" },
-      { "LLMs Full (Text)" =  "../llms-full.txt" },
+      { "LLMs Index (Text)" =  "llms.txt" },
+      { "LLMs Full (Text)" =  "llms-full.txt" },
       { "Previous Rule Versions" = [
          { "See FedRAMP/rules releases on GitHub for historical releases." =  "https://github.com/FedRAMP/rules/releases/" },
       ]}
