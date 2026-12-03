@@ -14,21 +14,22 @@ Generated pages are configured in `tools/config.json` and rendered through Handl
 
 Run all project tooling from `tools/`. The repository root does not have a `package.json`.
 
-The build pipeline:
-
-1. Reads shared paths and mappings from `config.json`.
-2. Clears generated directories as needed.
-3. Copies `../content` into `../src`.
-4. Generates Markdown from `rules/fedramp-consolidated-rules.json`.
-   Rev5 control references enrich the JSON `CTL` collection with the vendored
-   NIST OSCAL catalog in `data/NIST_SP-800-53_rev5_catalog.xml`. The full Rev5
-   control reference is generated directly from every family and control in
-   that catalog.
-5. Generates the download page at `../src/sources/rules.md` with `scripts/build-sources.ts`. The site publishes 20x Classes A–C and Rev5 Classes B–D. Definitions and provider downloads use stdout from the selected rules checkout’s `tools/export-profile.ts`. After syncing rules, run `bun install --cwd rules/tools --frozen-lockfile` from this directory. The page links to stable filenames in `../src/sources/latest/` and includes release notes from `rules/CHANGELOG.yml`. The script also writes versioned JSON copies under `../src/sources/<version>/` and updates the version in the Latest Rules navigation label. Run `bun run scripts/build-sources.ts` to regenerate the page and downloads.
-6. Runs Zensical with `../zensical.toml`.
-7. Writes static output to `../html`.
+1. Read shared paths and mappings from `config.json` and copy manual content into a fresh `../src/`.
+2. Generate the [release downloads](#release-downloads-and-rules-revisions) and the [narrative corpus](#llm-exports).
+3. Generate the configured Markdown pages. Provider class references use the exported profiles. Rev5 references use the local OSCAL catalog in `data/NIST_SP-800-53_rev5_catalog.xml` for NIST control text.
+4. Run Zensical with `../zensical.toml` and write the static site to `../html/`.
 
 `content/` is manual source content. Scripts should not write to it. Generated Markdown belongs in `src/`, and generated mappings must not shadow copied `content/` files.
+
+## Release downloads and rules revisions
+
+A local build uses the dataset, exporter, and changelog in the selected `rules/` checkout. From `tools/`, run `git -C rules rev-parse HEAD` to identify that revision. CI’s `scripts/build-ci.sh` calls `bun run sync` to fetch upstream `FedRAMP/rules` `main` before building. For a branch review, keep the selected revision. To identify a website release, inspect metadata from the deployed download when available.
+
+`scripts/build-sources.ts` joins `info.meta.baseline` and the two-digit `info.version` with `.v`. For example, `"CR26"` and `"33"` produce `CR26.v33`. The Latest Rules page and navigation display that name, and the generator selects the entry with that `version` in `rules/CHANGELOG.yml`. The JSON retains the separate fields.
+
+The build writes formatted and minified copies of the consolidated rules, definitions, and provider profiles (20x A–C and Rev5 B–D). The Sources page at `../src/sources/rules.md` links to stable filenames in `latest/`. For example, the same minified consolidated file is also written to `../src/sources/CR26.v33/fedramp-consolidated-rules-CR26.v33-min.json`. Provider class indexes use the same download rows as Sources.
+
+Run `bun run scripts/build-sources.ts` to regenerate the release page, JSON downloads, and navigation label. After selecting a different rules checkout, install its exporter dependencies with `bun install --cwd rules/tools --frozen-lockfile`.
 
 ## Commands
 
@@ -45,20 +46,6 @@ Navigation edits in `zensical.toml` are handled by Zensical directly. The wrappe
 When a rebuild needs to replace the entire `src/` directory, the dev script stops the preview first and restarts it on the same address after generation succeeds. Ordinary file edits use live reload.
 
 If the preview process exits, the dev watcher stays running and retries after the next successful source or config change. Fix the error and save again; there is no need to restart the whole command. To run a separate preview, pass Zensical serve options, for example `bun run dev --dev-addr 127.0.0.1:8001`.
-
-```bash
-bun test
-```
-
-Verifies the rules source schema, `tools/rules` sync status, generated Markdown pipeline, full static build output, and warns when built `src/*.md` pages are not linked from `zensical.toml` or are inside a `20x/` or `rev5/` directory without the matching Zensical tag.
-
-```bash
-bun run check
-```
-
-Runs the local quality gate: `bun test`, TypeScript checking, and non-failing
-content style warnings. Style warnings print last so they remain visible in
-local and pre-commit output.
 
 ```bash
 bun run build
@@ -86,6 +73,10 @@ bun run fix
 
 Runs the header fixer script, currently `scripts/fix-headers.ts`.
 
+## Verification
+
+Run `bun run check` for the test suite, TypeScript checks, and non-failing content style warnings. The integration test builds the site and checks its rendered output against the source. Run `bun run check:site` after a build to verify the homepage and generated pages against the manifest. For individual checks, use `bun test` or `bunx tsc -p tsconfig.json --noEmit`.
+
 ## Git Hooks
 
 This repo includes a tracked pre-commit hook in `../.githooks/pre-commit` that runs `bun run check` from `tools/`.
@@ -111,7 +102,7 @@ Important path settings:
 - `paths.partials`: shared Handlebars partials.
 - `paths.zensicalConfig`: site configuration used by dev and build.
 
-Generated files are tracked in the manifest named by `generated.manifest`, currently `.generated-markdown.json` inside `src/`. The generator removes files from the previous manifest before writing the next set, and it refuses to generate a file that would shadow a manual `content/` file.
+Generated files are tracked in the manifest named by `generated.manifest`, currently `.generated-markdown.json` inside `src/`. The generator removes obsolete files from the previous manifest after rendering, and it refuses to generate a file that would shadow a manual `content/` file.
 
 ## Page Pictographs
 
@@ -605,6 +596,6 @@ For tables with several date columns, wrap date header text in `<span data-date-
 
 ## LLM exports
 
-Zensical 0.1.3 builds `llms.txt` and a Markdown equivalent beside each page’s HTML. Its export-only preprocessing hook checks the page path against `content/`. Generated pages export a link to the agent instructions. The machine icon on the HTML page links to those instructions and shows an explanation on hover or keyboard focus.
+Zensical generates the page index `llms.txt` and a Markdown export beside each page’s HTML. The export hook in `scripts/llms-preprocess.py` checks whether the page has a source in `content/`. Generated rule-page Markdown points to [Sources for agents](../content/sources/index.md#agents). The machine icon on the HTML page links to the same section.
 
-Both build and preview assemble `llms-full.txt` from the manual Markdown files in source-path order. The download generator publishes the current version’s minified consolidated JSON at `sources/latest/fedramp-consolidated-rules-min.json`. The Linux CI build installs the hashed dependencies in `requirements.txt`; its regeneration command is recorded at the top of that file.
+Build and preview run `scripts/build-llms.ts` to assemble `llms-full.txt` from the manually maintained Markdown in source-path order. Each entry includes its source path, title, and published page URL. Inspect both text files in `../html/` after building. Check the deployed URLs separately when verifying publication.

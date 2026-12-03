@@ -57,6 +57,7 @@ export interface RulesDocument {
     title?: string;
     description?: string;
     version?: string;
+    meta?: { baseline?: string };
     last_updated?: string;
     default_artifacts?: Record<string, string[]>;
   };

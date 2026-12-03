@@ -22,7 +22,7 @@ test("definitions and all provider downloads match the rules CLI", async () => {
     config.paths.zensicalConfig = navigation;
     const raw = await readFile(resolveToolPath(config.paths.rulesFile), "utf8");
     const source: RulesDocument = JSON.parse(raw);
-    const version = source.info!.version!;
+    const releaseName = `${source.info!.meta!.baseline}.v${source.info!.version}`;
     await buildSources(config);
     const out = path.join(temp, "sources/latest");
     const read = (name: string) => readFile(path.join(out, name), "utf8");
@@ -55,8 +55,8 @@ test("definitions and all provider downloads match the rules CLI", async () => {
     expect(names.sort()).toEqual(expectedNames.sort());
     expect(await readdir(path.join(temp, "sources")).then(names => names.filter(name => name.endsWith(".md")))).toEqual(["rules.md"]);
     for (const name of expectedNames) {
-      const pinned = name.replace(/(-min)?\.json$/, `-${version}$1.json`);
-      expect(await readFile(path.join(temp, "sources", version, pinned), "utf8")).toBe(await read(name));
+      const pinned = name.replace(/(-min)?\.json$/, `-${releaseName}$1.json`);
+      expect(await readFile(path.join(temp, "sources", releaseName, pinned), "utf8")).toBe(await read(name));
     }
   } finally {
     await rm(temp, { recursive: true, force: true });
@@ -77,13 +77,13 @@ test("regeneration preserves the last successful release on exporter and changel
     const read = (name: string) => readFile(path.join(out, name), "utf8");
     await fixtureExporter(temp);
     const source = {
-      info: { version: "v1", last_updated: "2026-01-01" },
+      info: { meta: { baseline: "TEST" }, version: "01", last_updated: "2026-01-01" },
       FRD: {}, FRR: {}, KSI: {}, CTL: {},
     };
     await writeFile(config.paths.rulesFile, JSON.stringify(source));
     await writeFile(
       yaml,
-      "fedramp-consolidated-rules:\n  - version: v1\n    rules: ['First release']",
+      "fedramp-consolidated-rules:\n  - version: TEST.v01\n    rules: ['First release']",
     );
     await buildSources(config);
     expect(await readFile(path.join(temp, "sources/rules.md"), "utf8")).toContain("- First release");
@@ -93,13 +93,13 @@ test("regeneration preserves the last successful release on exporter and changel
     );
     for (const suffix of ["", "-min"]) {
       await writeFile(path.join(out, `fedramp-providers-20x-class-d-rules${suffix}.json`), "{}");
-      await writeFile(path.join(temp, "sources/v1", `fedramp-providers-20x-class-d-rules-v1${suffix}.json`), "{}");
+      await writeFile(path.join(temp, "sources/TEST.v01", `fedramp-providers-20x-class-d-rules-TEST.v01${suffix}.json`), "{}");
     }
     const firstIndex = await readFile(path.join(temp, "sources/rules.md"), "utf8");
     await writeFile(yaml, "[");
     await expect(buildSources(config)).rejects.toThrow();
     expect(await readFile(path.join(temp, "sources/rules.md"), "utf8")).toBe(firstIndex);
-    source.info.version = "v2";
+    source.info.version = "02";
     await writeFile(yaml, "fedramp-consolidated-rules: []");
     await writeFile(config.paths.rulesFile, JSON.stringify(source));
     for (const [failure, message] of [
@@ -110,18 +110,18 @@ test("regeneration preserves the last successful release on exporter and changel
       await expect(buildSources(config)).rejects.toThrow(message);
       expect(await read("fedramp-providers-20x-class-a-rules.json")).toBe("{}\n");
       expect(await readFile(path.join(temp, "sources/rules.md"), "utf8")).toBe(firstIndex);
-      expect(await readdir(path.join(temp, "sources"))).not.toContain("v2");
+      expect(await readdir(path.join(temp, "sources"))).not.toContain("TEST.v02");
     }
     await fixtureExporter(temp);
     await buildSources(config);
-    for (const directory of [out, path.join(temp, "sources/v1"), path.join(temp, "sources/v2")])
+    for (const directory of [out, path.join(temp, "sources/TEST.v01"), path.join(temp, "sources/TEST.v02")])
       expect((await readdir(directory)).filter((name) => name.includes("20x-class-d"))).toEqual([]);
     const nav = await readFile(navigation, "utf8");
-    expect(nav).toContain('"Latest Rules (v2)"');
-    expect(nav).not.toContain('"sources/v2.md"');
+    expect(nav).toContain('"Latest Rules (TEST.v02)"');
+    expect(nav).not.toContain('"sources/TEST.v02.md"');
     await buildSources(config);
     expect(await readFile(navigation, "utf8")).toBe(nav);
-    expect(JSON.parse(await read("fedramp-consolidated-rules.json")).info.version).toBe("v2");
+    expect(JSON.parse(await read("fedramp-consolidated-rules.json")).info.version).toBe("02");
     expect(await readFile(path.join(temp, "sources/rules.md"), "utf8")).toContain("No changelog entry is available");
     expect((await readdir(out)).some((name) => name.includes("-v1"))).toBe(
       false,
@@ -143,7 +143,7 @@ test("release rules sort by scope and link each leading current identifier", asy
     await writeFile(
       config.paths.rulesFile,
       JSON.stringify({
-        info: { version: "v1", last_updated: "2026-01-01" },
+        info: { meta: { baseline: "TEST" }, version: "01", last_updated: "2026-01-01" },
         FRD: { data: { all: { "FRD-ABC": { term: "Example term" } } } },
         FRR: {
           DOC: {
@@ -167,7 +167,7 @@ test("release rules sort by scope and link each leading current identifier", asy
       JSON.stringify({
         "fedramp-consolidated-rules": [
           {
-            version: "v1",
+            version: "TEST.v01",
             rules: [
               "FRD-ABC: Updated.",
               "DOC-SUB-ZZZ (Last rule): See DOC-SUB-ABC.",

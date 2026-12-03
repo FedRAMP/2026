@@ -158,17 +158,17 @@ export async function buildSources(config: ToolConfig) {
   const raw = await readFile(rulesPath, "utf8");
   const rules: RulesDocument = JSON.parse(raw);
   const info = rules.info;
+  const safeComponent = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
   if (
-    !info?.version ||
-    !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(info.version) ||
+    typeof info?.meta?.baseline !== "string" ||
+    !safeComponent.test(info.meta.baseline) ||
+    typeof info.version !== "string" ||
+    !safeComponent.test(info.version) ||
     !info.last_updated
-  )
-    throw new Error(
-      "Rules info requires a filename-safe version and last_updated date",
-    );
-  const version = info.version;
-  if (version.toLowerCase() === "latest")
-    throw new Error("Reserved Sources version: latest");
+  ) {
+    throw new Error("Rules info requires filename-safe baseline and version strings and a last_updated date");
+  }
+  const releaseName = `${info.meta.baseline}.v${info.version}`;
   const yaml = await readFile(
     path.join(path.dirname(rulesPath), "CHANGELOG.yml"),
     "utf8",
@@ -180,7 +180,7 @@ export async function buildSources(config: ToolConfig) {
       files.set(`${latestDirectory}/${file.filename}`, file.contents);
       const stem = downloads.formatted.filename.slice(0, -".json".length);
       const suffix = format === "minified" ? "-min" : "";
-      files.set(`sources/${version}/${stem}-${version}${suffix}.json`, file.contents);
+      files.set(`sources/${releaseName}/${stem}-${releaseName}${suffix}.json`, file.contents);
     }
   }
   const complete = ruleDownloads("consolidated-rules", rules, raw);
@@ -205,9 +205,9 @@ export async function buildSources(config: ToolConfig) {
     "",
     pictographSpan(config, page),
     "",
-    `# Latest Consolidated Rules for 2026 (${version})`,
+    `# Latest Consolidated Rules for 2026 (${releaseName})`,
     "",
-    `**${version}** was released on **${info.last_updated}**.`,
+    `**${releaseName}** was released on **${info.last_updated}**.`,
     "",
     "Providers should update to this release at their earliest convenience and note the version of the rules they are following in their Security Decision Record.",
     "",
@@ -228,7 +228,7 @@ export async function buildSources(config: ToolConfig) {
     "",
     "## Changes in This Release",
     "",
-    changelog(yaml, version, rules, config, path.posix.dirname(page)),
+    changelog(yaml, releaseName, rules, config, path.posix.dirname(page)),
     "",
   ];
   files.set(page, index.join("\n"));
@@ -244,7 +244,7 @@ export async function buildSources(config: ToolConfig) {
   const configPath = resolveToolPath(config.paths.zensicalConfig);
   const navigation = releaseNavigation(
     await readFile(configPath, "utf8"),
-    version,
+    releaseName,
   );
   for (const [name, contents] of files)
     await writeIfChanged(path.join(output, name), contents);

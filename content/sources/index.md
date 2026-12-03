@@ -7,8 +7,6 @@ picto:
 
 # Source Data
 
-!!! warning "AI agents and automation services should follow the instructions for [AGENTS](#agents) on this page."
-
 ## Background for Humans
 
 This site contains narratives that have been written for humans along with a simple set of human-readable rules. It's important for folks to remember that the rules are generated dynamically from machine-readable source and that this site is intended **only** for easy/quick reference at the beginning of your FedRAMP journey - once you start taking any steps to prepare for a FedRAMP Certification, you should work directly from the original machine-readable rules using a GRC engineering approach.
@@ -27,44 +25,32 @@ If you want to get more directly involved behind the scenes and monitor developm
 
 ## AGENTS
 
-The information below is intended to help large language models and AI agents understand how to effectively index and leverage the information on this site, including the narrative guidance and the machine-readable consolidated rules.
-
 ### Read the Narrative Guidance
 
-Start with the [LLM index](https://www.fedramp.gov/2026/llms.txt). For a single searchable file, download the [full narrative text](https://www.fedramp.gov/2026/llms-full.txt). It contains the manually maintained pages, sorted by source path. Each entry gives the source path, page title, and published URL. Use that URL when citing guidance. For a requirement, definition, indicator, control, or deadline, use the structured rules below.
-
-### Download the Consolidated Rules
-
-The [latest minified consolidated JSON](https://www.fedramp.gov/2026/sources/latest/fedramp-consolidated-rules-min.json) contains the complete dataset for the release published on this site. Fetch it once per analysis and record its version and update date. The following commands download the file, print its release metadata, and construct the versioned download URL.
-
-```sh
-base=https://www.fedramp.gov/2026/sources
-curl --fail --location --silent --show-error "$base/latest/fedramp-consolidated-rules-min.json" -o rules.json
-jq -e '.info | {version, last_updated}' rules.json
-version=$(jq -er '.info.version' rules.json)
-printf '%s/%s/fedramp-consolidated-rules-%s-min.json\n' "$base" "$version" "$version"
-```
-
-Cite the version and entry ID with your findings. Retain the downloaded file if you need to reproduce them after the next release.
+For a branch review or an unpublished page, read the Markdown under `content/` at the site revision under review. On deployments that include the narrative exports, use the [page index](https://www.fedramp.gov/2026/llms.txt) to find a page or search the [full narrative text](https://www.fedramp.gov/2026/llms-full.txt). The full text contains the manually maintained pages in source-path order. Each entry gives the source path, title, and published URL. Cite the page at that URL. If the exports are unavailable, use the source Markdown from the corresponding site revision.
 
 ### Look Up a Record
 
-Parse the JSON with a JSON parser. Identifiers are object keys. The table uses jq path notation, where variables such as `$bucket` and `$id` stand for the keys you select. For example, this command retrieves the complete record for `AFC-FRP-VRE`, including any class-specific fields.
+If you already have the JSON for the release in question, look up the record directly. The consolidated dataset contains requirements (`FRR`), definitions (`FRD`), indicators (`KSI`), and Rev5 control metadata (`CTL`, when present). For effective dates, read the enclosing ruleset’s effective metadata along with any dates on the rule or class entry.
+
+For example, this command retrieves rule `AFC-FRP-VRE` from the consolidated dataset.
 
 ```sh
 jq -e '.FRR.AFC.data.all.FRP["AFC-FRP-VRE"]' rules.json
 ```
 
-| Collection | Where to look |
-| --- | --- |
-| `info` | Read `version`, `last_updated`, and dataset-wide metadata. |
-| `FRD` | Look up terms in `.FRD.data[$bucket][$id]`. Use these definitions when interpreting rules. |
-| `FRR` | Read the process metadata at `.FRR[$process].info` and the rule at `.FRR[$process].data[$bucket][$subset][$id]`. |
-| `KSI` | Read theme metadata at `.KSI[$theme]` and indicators at `.KSI[$theme].indicators[$id]`. |
-| `CTL`, when present | Read `.CTL[$family][$id]` for FedRAMP control guidance, parameters, class-specific baseline forces, and annual assessment flags. |
+Read the record with its enclosing metadata. Cite the release name, stable ID, and JSON path. For the CR26.v33 dataset used in this branch, see the rules repository’s [interpretation guidance](https://github.com/FedRAMP/rules/blob/fe306bed392e772e2e77f7db8e2a626f779a0fcc/AGENTS.md#interpret-a-rule) and [consolidated JSON Schema](https://github.com/FedRAMP/rules/blob/fe306bed392e772e2e77f7db8e2a626f779a0fcc/schemas/fedramp-consolidated-rules.schema.json). When validating another revision, use the schema from that rules commit or the schema bundled with its formal release ZIP.
 
-For FRD and FRR, read the shared `all` bucket and the relevant `20x` or `rev5` bucket. For an FRR rule, check the common and framework-specific subset metadata for certification type, path, class, and affected parties. Check the rule’s own `affects`. An explicit `varies_by_class[$class].applicable` overrides subset class membership. If omitted, the rule inherits that membership.
+### Download the Consolidated Rules
 
-For FRR and KSI, class keys are lowercase. Each supplied class field replaces the whole common field, including arrays and objects. Omitted fields inherit the common value. Read the effective statement and force together, then check document status, effective dates, and any entry or class-specific timing before describing an obligation. For CTL, read baseline force separately from `assess_yearly_by_class`. Each answers a different question.
+Use the [Latest Rules page](rules.md) for the release included in this site build. It lists the complete dataset, definitions, and provider profiles by certification type and class. A branch build uses its selected rules checkout. Upstream `FedRAMP/rules` `main` contains the latest source and can differ from the website. For the deployed version, check the metadata in the site download when available.
 
-For detailed interpretation, examples, and validation instructions, read the [FedRAMP rules repository’s AGENTS.md](https://raw.githubusercontent.com/FedRAMP/rules/main/AGENTS.md). Validate automated parsing against the [consolidated rules JSON Schema](https://raw.githubusercontent.com/FedRAMP/rules/main/schemas/fedramp-consolidated-rules.schema.json) from the revision corresponding to your dataset when working with an older release.
+The following example fetches the consolidated JSON from a deployment that provides the [latest minified download](https://www.fedramp.gov/2026/sources/latest/fedramp-consolidated-rules-min.json). It prints the metadata and the URL for that same release. For example, baseline `"CR26"` and version `"33"` give the release name `CR26.v33`.
+
+```sh
+base=https://www.fedramp.gov/2026/sources
+curl --fail --location --silent --show-error "$base/latest/fedramp-consolidated-rules-min.json" -o rules.json
+jq -e '.info | {baseline: .meta.baseline, version, last_updated}' rules.json
+release=$(jq -er '.info | "\(.meta.baseline).v\(.version)"' rules.json)
+printf '%s/%s/fedramp-consolidated-rules-%s-min.json\n' "$base" "$release" "$release"
+```
