@@ -359,23 +359,19 @@ nav = [
       { "Marketplace Listing" = "reference/marketplace-listing.md" },
       { "FedRAMP Certification" = "reference/fedramp-certification.md" },
     ] },
-    { "Boundary Rulesets" = [
-      { "Minimum Assessment Scope" = "reference/minimum-assessment-scope.md" },
-      { "Certification Data Sharing" = "reference/certification-data-sharing.md" },
-      { "Cryptographic Module Use" = "reference/cryptographic-module-use.md" },
-      { "Vulnerability Detection and Response" = "reference/vulnerability-detection-and-response.md" },
-    ] },
-    { "Package Rulesets" = [
-      { "Certification Package Overview" = "reference/certification-package-overview.md" },
-      { "Security Decision Record" = "reference/security-decision-record.md" },
-      { "Secure Configuration Guide" = "reference/secure-configuration-guide.md" },
-    ] },
-    { "Assurance Rulesets" = [
-      { "Collaborative Continuous Monitoring" = "reference/collaborative-continuous-monitoring.md" },
+    { "Other Rulesets" = [
       { "Addressing FedRAMP Communication" = "reference/addressing-fedramp-communication.md" },
+      { "Certification Data Sharing" = "reference/certification-data-sharing.md" },
+      { "Certification Package Overview" = "reference/certification-package-overview.md" },
+      { "Collaborative Continuous Monitoring" = "reference/collaborative-continuous-monitoring.md" },
+      { "Cryptographic Module Use" = "reference/cryptographic-module-use.md" },
       { "Incident Evaluation and Communication" = "reference/incident-evaluation-and-communication.md" },
-      { "Significant Change Notification" = "reference/significant-change-notification.md" },
       { "Independent Verification and Validation" = "reference/independent-verification-and-validation.md" },
+      { "Minimum Assessment Scope" = "reference/minimum-assessment-scope.md" },
+      { "Secure Configuration Guide" = "reference/secure-configuration-guide.md" },
+      { "Security Decision Record" = "reference/security-decision-record.md" },
+      { "Significant Change Notification" = "reference/significant-change-notification.md" },
+      { "Vulnerability Detection and Response" = "reference/vulnerability-detection-and-response.md" },
       { "Vulnerability Evaluation and Reporting" = "reference/vulnerability-evaluation-and-reporting.md" },
     ] },
     { "Practices" = [
