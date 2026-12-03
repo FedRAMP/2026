@@ -14,19 +14,31 @@ picto:
     Rules to the maximum extent possible but may occasionally need to update things due to typos,
     confusion, or urgent critical updates.
 
-## 2026.12.03.01 (December 3, 2026)
+## December 3, 2026
 
-A lot has changed... and this changelog needs to be updated to reflect that.
+This update makes major changes to the visual structure of this page and incorporates the latest CR26.v33 rules.
 
-## 2026.12.01 (December 1, 2026)
+**Content Changes**
+
+- The [Source Data](sources/index.md) page is now a top level navigation item that contains instructions for SI agents. Point them at [https://fedramp.gov/2026/sources](https://fedramp.gov/2026/sources) and tell them to follow the instructions to learn about FedRAMP CR26.
+- The [Latest Rules](sources/rules.md) now contains downloadable profile-specific machine-readable rules files. Folks should use these files instead of the human-readable site when working heavily with CR26.
+- The [FedRAMP](responsibilities/index.md) section is now collapsed into the [Overview](index.md) section of the site.
+- Cloud Service Providers can now find profile-specific human-readable rules in their [20x](providers/20x/index.md) or [Rev5](providers/rev5/index.md) sections. These include links to the profile-specific machine-readable rules files.
+- The [Ruleset Reference](reference/index.md) now contains a reference list of all rules and practices broken out; it no longer contains profile-specific rulesets as those have moved to the Cloud Service Providers section.
+
+**Rules Changes**
+
+- CR26.v33 includes a Class A Refactor and several other minor adjustments. The full [changelog is available on GitHub](https://github.com/FedRAMP/rules/releases/tag/CR26.v33).
+
+## December 1, 2026
 
 Removed Lost Sponsor and Ready Conversion information. Cloud service providers seeking Rev5 Program Certification may be eligible for [FedRAMP 20x Phase 4 Rev5 Program Closeout initiatives](https://www.fedramp.gov/20x/phase4/rev5).
 
-## 2026.11.02.01 (November 2, 2026)
+## November 2, 2026
 
 FedRAMP will transition to a monthly release cadence after this update, typically in the first week of each month.
 
-### Rules Changes
+**Rules Changes**
 
 - FRD-MAS (Minimum Assessment Scope): Added to support the explanation in the rule. [#41](https://github.com/FedRAMP/rules/issues/41) (flagged by @ExtremoPenguin in [2026/145](https://github.com/FedRAMP/2026/discussions/145#discussioncomment-18903555)).
 - FRC-CLA-MFR (Mandatory FedRAMP Rules for Class A): Added SDR-CSX-KSI to list of requirements because folks need a rule that explains how to document the key security indicators! [#45](https://github.com/FedRAMP/rules/issues/45) (flagged by @tnnrjmsn-eit in [2026/131](https://github.com/FedRAMP/2026/discussions/131#discussioncomment-19227470)).
@@ -40,14 +52,14 @@ FedRAMP will transition to a monthly release cadence after this update, typicall
 - KSI-SCR-MIT (Mitigating Supply Chain Risk): Changed wording order without any material impact to align with KSI standard language. Was: Persistently identify, review, and mitigate potential supply chain risks. [#42](https://github.com/FedRAMP/rules/issues/42).
 
 
-## 2026.10.14.01 (October 14, 2026)
+## October 14, 2026
 
 No rules were harmed in the marking of this update. This update improves the search experience when
 searching for a specific rule ID in zensical by excluding all machine-generated rulesets from search
 except for the Ruleset Reference page. It also hides the per-rule changelog from search so that the
 search result snippet shows a bit about the rule itself.
 
-## 2026.10.08.01 (October 8, 2026)
+## October 8, 2026
 
 This update does not make any significant changes; typos and convenience only.
 
@@ -56,11 +68,11 @@ This update does not make any significant changes; typos and convenience only.
 - Removed FRC-CSX-MOT (Metrics Over Time for Key Security Indicators) as duplicative with SDR-CSX-KMT (Key Security Indicator Metrics)
 - Updated [SDR-CSX-KMT (Key Security Indicator Metrics)](reference/security-decision-record/#key-security-indicator-metrics) to change from MUST to SHOULD for Class B and clarify that persistent validation status is one of the metrics to include.
 
-## 2026.10.05.01 (October 5, 2026)
+## October 5, 2026
 
 Updated several rules with clarifications and adopted the new Zensical social cards from 0.0.67.
 
-### Rules Changes
+**Rules Changes**
 
 We've started to [track improvements as issues in the rules GitHub repository](https://github.com/FedRAMP/rules/issues). You can watch issues in that repo to track these as they are created and implemented.
 
@@ -72,17 +84,17 @@ We've started to [track improvements as issues in the rules GitHub repository](h
 - [MKT-IAS-LRQ (Listing Requests for Assessors)](reference/marketplace-listing/#listing-requests-for-assessors): Updated form name and URL to match website.
 - [FRC-CSF-RDY (FedRAMP Ready Conversion)](reference/fedramp-certification/#fedramp-ready-conversion): Adding a missing 'ing' after 'follow'
 
-## 2026.09.22.01 (September 22, 2026)
+## September 22, 2026
 
 This is purely a content (and build pipeline) update that clarifies the "obtain", "maintain", "optional_adoption", and "grace" attributes for each Ruleset.
 
 This update was inspired by [InfusionPoints Behind the Shield Episode 48 - FedRAMP CR26 Explained: VDR/VER, Key Deadlines & the Move to 20x](https://www.youtube.com/watch?v=6EaimqojsTY), where Mike and Aidan spent quite a bit of time explaining how confusing it was that we used simple one word labels for these.
 
-### Content Changes
+**Content Changes**
 
 - [Provider Rev5 Deadlines](providers/updating/deadlines/rev5) and [Provider 20x Deadlines](providers/updating/deadlines/20x) now explain how to apply the different deadline dates.
 
-### General Updates
+**General Updates**
 
 Each dynamically rendered Ruleset introduction now uses clearer wording for effective dates in the Effective Date(s) & Overall Applicability section:
 
@@ -90,7 +102,7 @@ Each dynamically rendered Ruleset introduction now uses clearer wording for effe
 - _Maintain_ is now _Maintaining Initial Certification_
 - _Grace Ends_ is now _Grace Period Ends_
 
-## 2026.09.13.02 (September 13, 2026)
+## September 13, 2026
 
 This update fixes several typos and minor grammatical issues in the narrative text on the Consolidated
 Rules site, and integrates several small readability and clarity tweaks in various FedRAMP Rules.
@@ -103,13 +115,13 @@ Several of these updates were contributed by members of the FedRAMP Community on
 - @mgcas-roxanne: [agency-use](https://github.com/FedRAMP/2026/discussions/110#discussioncomment-18022928)
 
 
-### Content Changes
+**Content Changes**
 
 - The force of the rule (`MUST`, `MUST NOT`, `SHOULD`, `SHOULD NOT`, `MAY`) now includes a link to the definition with an instant preview any time it appears in the main rule statement.
 - [Using the Consolidated Rules](rules/#force-of-the-rule){ data-preview } Force of the Rule section was moved from a table into a series of h4 admonitions for readability; this is the same information that's now also in FedRAMP Definitions.
 - Instant preview links no longer have the mouse-pointer icon :lucide-mouse-pointer-2: after them - this might make it a bit less obvious that there is an instant preview but removes a lot of visual clutter.
 
-### Rules Changes
+**Rules Changes**
 
 - `AGU-AGC-LIA`: Updates the Agency Liaison Program reference URL from `/preview/2026/agencies/support/liaisons` to `/2026/agencies/support/liaisons`.
 - `AGU-USE-ABU`: Updates the authorization guidance reference URL to `https://www.fedramp.gov/2026/agencies/use`.
@@ -129,11 +141,11 @@ Several of these updates were contributed by members of the FedRAMP Community on
 - Adds definition `FRD-SNT` (SHOULD NOT): the discouraged action may be justified in particular circumstances, but parties must carefully weigh the implications and document their decisions.
 - Adds definition `FRD-MAY` (MAY): the rule is optional, and parties should explain their decisions in security documentation.
 
-## 2026.07.14.01 (July 14, 2026)
+## July 14, 2026
 
 This update clarifies some FedRAMP rules and corrects some issues in the FedRAMP JSON schemas.
 
-### Rules Changes
+**Rules Changes**
 
 - **FRD-PAI** (Potential Agency Impact): Added a `note` clarifying that Potential Agency Impact N-rating (PAIN) levels are defined in `VER-EVA-EPA` (Estimate Potential Agency Impact).
 - **FRC-CSO-PKG** (FedRAMP Certification Package): Reworked bullets to point to `CPO-CSO-OVR` (Overview of the Cloud Service Offering) and `SDR-CSO-FRR` (FedRAMP Rules) making it easier for users to find more detailed related rules.
@@ -142,56 +154,56 @@ This update clarifies some FedRAMP rules and corrects some issues in the FedRAMP
 - `CTL.IA.IA-05` control guidance: Reworded class b/c/d guidance to cite "the most recent NIST Digital Identity Guidelines" instead of naming/linking `NIST SP 800-63-3`.
 - Terminology rename (display text only, schema key/URL unchanged): `schema.name` for `FRC-CSO-PKG` renamed from "FedRAMP Certification Overview Package" to "FedRAMP Certification Package Overview" across six requirements — `FRC-CSO-PKG`, `CDS-CSO-PUB`, `CDS-CSO-SVC`, `CDS-CSO-UTC`, `MAS-CSO-TPR`, and `SCG-CSO-RSC`.
 
-## 2026.07.06.01 (July 6, 2026)
+## July 6, 2026
 
 This update applies some changes described in the 2026.06.25.01 release that were not previously reflected in the consolidated rules.
 
-### Content Updates
+**Content Updates**
 
 - [Choosing a Certification Path](https://fedramp.gov/2026/providers/start/path/): Combined the separate Lost Sponsor and Ready Conversion sections
   into a single Lost Sponsor/Ready Conversion pipeline description and clarified the eligibility criteria for applicants.
 
-## 2026.07.02.01 (July 2, 2026)
+## July 2, 2026
 
 This update fixes several typos in the FedRAMP consolidated rules. No significant changes to requirements are included.
 
-### General Updates
+**General Updates**
 
 - Corrected a typo in the description of "significant change evaluation."
 - Updated terminology across multiple definitions and statements, replacing "Response" with "Communication" in FedRAMP Incident Evaluation rules to enhance clarity and consistency.
 - Many updates to key names in schema files to improve consistency and readability.
 
-## 2026.07.01.01 (July 1, 2026)
+## July 1, 2026
 
 This update contains minor enhancements and fixes to make the content more accurate and easier to understand. No significant changes to requirements are included.
 
-### General Updates
+**General Updates**
 
 - Rename assessor and advisor schema files from versioned format to date format.
 - Rename certification overview package schema file to certification package overview, and update corresponding $id and title references.
 - Fix typos in field names: correct "frrAssesment" to "frrAssessment" and "ksiAssesment" to "ksiAssessment" in `fedramp-security-decision-record-schema-2026-06-24.json`.
 
-### Rule Changes
+**Rules Changes**
 
 - `FRC-CLA-MFR` removed Independent Verification and Validation: IVV-CSF-AIA (Annual Independent Assessments for Rev5) from the class a requirements. All class a packages will use the 20x rules.
 - `FRC-CSO-PKG` Fixed a typo which incorrectly referenced class b specifically.  This rule applies to all classes.
 - `CDS-CSO-AVR` appeared in both Mandatory and Recommended FedRAMP Rules for Class A. Removed this rule from the Mandatory list.
 
-### Content Updates
+**Content Updates**
 
 - Added tooltips to the PAIN timeframe table column headers in `VDR-TFR-PVR`, `IEC-CSO-IIR`, `IEC-CSO-OIR`, and `IEC-CSO-FIR`. Hovering over `PAIN`, `LEV + IRV`, `LEV + NIRV`, or `NLEV` now shows the full acronym expansion.
 - [Choosing a Certification Path](https://fedramp.gov/2026/providers/start/path/): Fixed two instances of "Ready Conversation" to "Ready Conversion" — one in the introductory eligibility description and one in the FedRAMP help form link label.
 
-## 2026.06.25.01 (June 25, 2026)
+## June 25, 2026
 
 This update contains minor adjustments after initial release to clarify some content and fix some
 inaccurate content in places.
 
-### General Updates
+**General Updates**
 
 - The grace period related to independent assessments has been changed from _"On the first FedRAMP independent assessment **completed** after..."_ to _"On the first FedRAMP independent assessment **started** after..."_; this change ensures the rules do not change during an assessment. Credit: @cbaerschellman
 
-### Rules Changes
+**Rules Changes**
 
 - `CPO-CSO-OSA` was added to require Class B, Class C, and Class D providers to include the assessor-supplied overall summary of assessment in the Certification Package Overview, while allowing Class A providers to include it optionally.
 - `FRC.info.subsets.CLA` was narrowed from both 20x/Rev5 and Program/Agency applicability to 20x Program applicability only (this was already de facto but the schema was not updated previously).
@@ -200,7 +212,7 @@ inaccurate content in places.
 - `IEC-CSO-FIR`, `IEC-CSO-IIR`, and `IEC-CSO-OIR` renamed the FedRAMP notification contact display name from “FedRAMP Security Team” to `fedramp_security@fedramp.gov`; this ensures the email address is displayed in human-readable versions of the Consolidated Rules.
 - The following duplicative agency rules were removed because they are addressed by `AGU-AGC-NAI` and `AGU-AGC-NAR` already: `CCM-AGM-NAR`, `CCM-AGM-NFA`, `VER-AGM-DRE`, `VER-AGM-NFR`
 
-### Content Updates
+**Content Updates**
 
 - Updated [Choosing a Certification Path](https://fedramp.gov/2026/providers/start/path/) with direct FedRAMP help forms for Ready Conversion and Lost Sponsor eligibility confirmation.
 - Fixed the [Getting Support](https://fedramp.gov/2026/support/) Source Data link so readers stay within the Consolidated Rules site.
