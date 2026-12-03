@@ -610,9 +610,9 @@ logo = "overrides/assets/fr-only-logo-black.png"
 [project.plugins.llmstxt]
 preprocess = "tools/scripts/llms-preprocess.py"
 markdown_description = """
-For provider questions, download the JSON for the certification type and class from [Latest Rules](https://www.fedramp.gov/2026/sources/rules/). That page also lists definitions and the complete rules for other actors and cross-profile questions. Follow the [agent guide](https://www.fedramp.gov/2026/sources/#agents) to identify the release and cite a rule.
+For provider questions, download the JSON for the certification type and class from [Latest Rules](sources/rules/). That page also lists definitions and the complete rules for other actors and cross-profile questions. Follow the [agent guide](sources/#agents) to identify the release and cite a rule.
 
-Use the page index below to find guidance, or search the [full narrative text](https://www.fedramp.gov/2026/llms-full.txt) and cite the published page URL. Markdown exports of generated rule pages point back to the agent guide for the machine-readable records.
+Use the page index below to find guidance, or search the [full narrative text](llms-full.txt) and cite the published page URL. Markdown exports of generated rule pages point back to the agent guide for the machine-readable records.
 """
 
 [project.plugins.llmstxt.sections]

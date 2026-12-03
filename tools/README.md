@@ -596,6 +596,6 @@ For tables with several date columns, wrap date header text in `<span data-date-
 
 ## LLM exports
 
-Zensical generates the page index `llms.txt` and a Markdown export beside each page’s HTML. The export hook in `scripts/llms-preprocess.py` checks whether the page has a source in `content/`. Generated rule-page Markdown points to [Sources for agents](../content/sources/index.md#agents). The machine icon on the HTML page links to the same section.
+Zensical generates the page index `llms.txt` and a Markdown export beside each page’s HTML. The export hook in `scripts/llms-preprocess.py` checks whether the page has a source in `content/`. Generated rule-page Markdown points to [Sources for agents](../content/sources/index.md#agents) using the configured site URL; links in the index description are relative to the index. The machine icon on the HTML page links to the same section.
 
 Build and preview run `scripts/build-llms.ts` to assemble `llms-full.txt` from the manually maintained Markdown in source-path order. Each entry includes its source path, title, and published page URL. Inspect both text files in `../html/` after building. Check the deployed URLs separately when verifying publication.

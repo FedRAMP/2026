@@ -2312,6 +2312,33 @@ describe("manual content source drift", () => {
 });
 
 describe("build pipeline", () => {
+  test("Markdown exports use the configured site URL", async () => {
+    const tempDir = await mkdtemp(path.join(tmpdir(), "cr26-llms-"));
+    const toolsDir = path.join(tempDir, "tools");
+    const scriptsDir = path.join(toolsDir, "scripts");
+    const hook = path.join(scriptsDir, "llms-preprocess.py");
+
+    try {
+      await mkdir(scriptsDir, { recursive: true });
+      await writeFile(hook, await readFile(resolveToolPath("scripts/llms-preprocess.py")));
+      await writeFile(
+        path.join(toolsDir, "config.json"),
+        JSON.stringify({ paths: { zensicalConfig: "../zensical.toml" } }),
+      );
+      for (const site of ["https://example.test/2026/", "https://preview.example.test/2026/"]) {
+        await writeFile(path.join(tempDir, "zensical.toml"), `[project]\nsite_url = "${site}"\n`);
+        const { stdout } = await execFileAsync(resolveToolPath(".venv/bin/python"), [
+          "-c",
+          "import importlib.util, sys; spec = importlib.util.spec_from_file_location('hook', sys.argv[1]); hook = importlib.util.module_from_spec(spec); spec.loader.exec_module(hook); print(hook.preprocess('', 'providers/example/index.md'))",
+          hook,
+        ]);
+        expect(stdout).toContain(`href="${site}sources/#agents"`);
+      }
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
   test("bun run build produces a complete Zensical site", async () => {
     const config = await loadToolConfig();
     const rules = await loadRules(config);
@@ -2382,9 +2409,15 @@ describe("build pipeline", () => {
     }
 
     const index = await readFile(path.join(htmlPath, "llms.txt"), "utf8");
-    const site = "https://www.fedramp.gov/2026/";
+    const zensicalConfig = await readFile(
+      resolveToolPath(config.paths.zensicalConfig),
+      "utf8",
+    );
+    const { site_url: site } = parseToml(zensicalConfig).project as {
+      site_url: string;
+    };
     for (const link of ["llms-full.txt", "sources/#agents", "sources/rules/"])
-      expect(index).toContain(site + link);
+      expect(index).toContain(`](${link})`);
     const pages = (await listRelativeFiles(srcPath)).filter((name) => name.endsWith(".md"));
     const exportLinks = [...index.matchAll(/^- .*?\]\(<([^>]+)>\)$/gm)].map((match) => match[1]);
     expect(exportLinks).toHaveLength(pages.length);
@@ -2397,7 +2430,11 @@ describe("build pipeline", () => {
         expect(markdown, name).toContain(title!);
         expect(corpus).toContain(`Source: content/${name}\nTitle: ${title}\n`);
       } else {
-        expect(markdown.trim(), name).toMatch(/^\[[^\]\n]+\]\(<https:\/\/www\.fedramp\.gov\/2026\/sources\/#agents>\)$/);
+        const match = /^\[[^\]\n]+\]\(<([^>]+)>\)$/.exec(markdown.trim());
+        expect(match, name).not.toBeNull();
+        expect(new URL(match![1]!, new URL(output, site)).href, name).toBe(
+          new URL("sources/#agents", site).href,
+        );
       }
     }
     expect(await readFile(path.join(htmlPath, "sources/index.html"), "utf8")).toContain('id="agents"');
@@ -2416,10 +2453,6 @@ describe("build pipeline", () => {
       }
     }
 
-    const zensicalConfig = await readFile(
-      resolveToolPath(config.paths.zensicalConfig),
-      "utf8",
-    );
     const linkedMarkdownPaths = new Set(
       markdownPathsInZensicalConfig(zensicalConfig),
     );
