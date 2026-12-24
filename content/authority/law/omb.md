@@ -1,4 +1,5 @@
 ---
+description: "Read section 3614 of the FedRAMP Authorization Act on the OMB Director’s role in issuing guidance for federal agencies and FedRAMP."
 tags:
   - FedRAMP
   - Legal Authority

@@ -1,4 +1,5 @@
 ---
+description: "Prepare for FedRAMP Certification by choosing an advisor, path, class, and certification type that fit your cloud service and agency customers."
 tags:
   - Cloud Service Providers
   - Guidance

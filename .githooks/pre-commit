@@ -6,4 +6,9 @@ repo_root="$(git rev-parse --show-toplevel)"
 
 echo "Running pre-commit checks: bun run check"
 cd "${repo_root}/tools"
-bun run check
+if command -v mise >/dev/null 2>&1; then
+  # Keep the selected Bun ahead of system binaries in nested package scripts.
+  export MISE_ACTIVATE_AGGRESSIVE=1
+  exec mise exec -- bun run check
+fi
+exec bun run check

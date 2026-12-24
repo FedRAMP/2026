@@ -1,4 +1,5 @@
 ---
+description: "Learn how third-party assessment organizations can transition to independent assessment services and apply the 2026 FedRAMP rules."
 tags:
   - Independent Assessors
   - Guidance

@@ -1,4 +1,5 @@
 ---
+description: "Review the FedRAMP Authorization Act’s reporting provisions for OMB and GAO, including what the annual report to Congress covers."
 tags:
   - FedRAMP
   - Legal Authority

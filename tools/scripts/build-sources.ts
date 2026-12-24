@@ -2,7 +2,9 @@ import { exportProfile, publishedProviderClasses } from "./profile-export";
 import { existsSync } from "node:fs";
 import { readFile, readdir, unlink } from "node:fs/promises";
 import path from "node:path";
-import { downloadCells, providerDownload, providerTable, ruleDownloads, type ProviderDownload } from "./rule-downloads";
+import Handlebars from "handlebars";
+import { parse as parseToml } from "smol-toml";
+import { downloadCells, manifestDownloads, providerDownload, providerTable, ruleDownloads, type ProviderDownload } from "./rule-downloads";
 import {
   buildKsiIndex,
   buildRuleIndex,
@@ -175,8 +177,20 @@ export async function buildSources(config: ToolConfig) {
   );
   const files = new Map<string, string>();
   const page = "sources/rules.md";
+  const configPath = resolveToolPath(config.paths.zensicalConfig);
+  const navigation = releaseNavigation(
+    await readFile(configPath, "utf8"),
+    releaseName,
+  );
+  const { site_url } = parseToml(navigation).project as { site_url: string };
+  const directory = new URL(`${latestDirectory}/`, site_url);
+  const schema = "fedramp-consolidated-rules.schema.json";
+  const schemaPath = `sources/${releaseName}/${schema}`;
+  files.set(schemaPath, await readFile(path.join(path.dirname(rulesPath), "schemas", schema), "utf8"));
+  const filenames: string[] = [];
   function publish(downloads: ReturnType<typeof ruleDownloads>) {
     for (const [format, file] of Object.entries(downloads)) {
+      filenames.push(file.filename);
       files.set(`${latestDirectory}/${file.filename}`, file.contents);
       const stem = downloads.formatted.filename.slice(0, -".json".length);
       const suffix = format === "minified" ? "-min" : "";
@@ -197,8 +211,21 @@ export async function buildSources(config: ToolConfig) {
       profiles.set(`${type}/${key}`, profile);
     }
   }
+  const manifest = {
+    release: releaseName,
+    baseline: info.meta.baseline,
+    version: info.version,
+    last_updated: info.last_updated,
+    schema_url: new URL(schemaPath, site_url).href,
+    definitions: manifestDownloads(definitions, directory),
+    consolidated: manifestDownloads(complete, directory),
+    profiles: Object.fromEntries([...profiles.values()].map(({ type, className, downloads }) => [
+      `${type}-${className}`.toLowerCase(), manifestDownloads(downloads, directory),
+    ])),
+  };
   const index = [
     "---",
+    `description: "Download FedRAMP Consolidated Rules for 2026 (${releaseName}) in JSON, including provider profiles, definitions, the schema, and release notes."`,
     "picto:",
     "  source: machine",
     "---",
@@ -220,6 +247,8 @@ export async function buildSources(config: ToolConfig) {
     `| Complete Consolidated Rules | ${downloadCells(complete, page)} |`,
     `| Definitions Only | ${downloadCells(definitions, page)} |`,
     "",
+    `Validate the consolidated rules with the [JSON schema for ${releaseName}](${path.posix.relative(path.posix.dirname(page), schemaPath)}).`,
+    "",
     "## Provider Rules by Certification Type and Class",
     "",
     "These JSON files contain machine-generated FedRAMP Rules and Practices for cloud service providers based on certification type and class. Definitions are available separately above.",
@@ -232,6 +261,11 @@ export async function buildSources(config: ToolConfig) {
     "",
   ];
   files.set(page, index.join("\n"));
+  const renderDirectory = Handlebars.compile(
+    await readFile(resolveToolPath(config.paths.downloadIndexTemplate), "utf8"),
+  );
+  files.set(`${latestDirectory}/index.html`, renderDirectory({ ...manifest, files: filenames }));
+  files.set(`${latestDirectory}/manifest.json`, JSON.stringify(manifest, null, 2) + "\n");
 
   const output = resolveToolPath(config.paths.src);
   const manual = resolveToolPath(config.paths.content);
@@ -241,11 +275,6 @@ export async function buildSources(config: ToolConfig) {
         `Generated download collides with manual content: ${name}`,
       );
   }
-  const configPath = resolveToolPath(config.paths.zensicalConfig);
-  const navigation = releaseNavigation(
-    await readFile(configPath, "utf8"),
-    releaseName,
-  );
   for (const [name, contents] of files)
     await writeIfChanged(path.join(output, name), contents);
   for (const name of await readdir(path.join(output, latestDirectory))) {

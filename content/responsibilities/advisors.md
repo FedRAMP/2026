@@ -1,4 +1,5 @@
 ---
+description: "Learn how advisory services help cloud providers navigate FedRAMP and how their responsibilities differ from those of independent assessors."
 tags:
   - Advisors
   - Guidance

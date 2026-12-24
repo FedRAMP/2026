@@ -1,4 +1,5 @@
 ---
+description: "Learn how federal agencies can reuse FedRAMP evidence to select a cloud service, authorize their own systems, and monitor ongoing risk."
 tags:
   - Federal Agencies
   - Guidance

@@ -1,4 +1,5 @@
 ---
+description: "Compare changes to independent verification and validation for assessors working on agency-sponsored and program certifications in 2026."
 tags:
   - Independent Assessors
   - Guidance

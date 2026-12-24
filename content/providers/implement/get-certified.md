@@ -1,4 +1,5 @@
 ---
+description: "Learn how cloud service providers apply for initial FedRAMP Certification, prepare for review, and respond to questions about their assessment."
 tags:
   - Cloud Service Providers
   - Guidance

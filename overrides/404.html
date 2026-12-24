@@ -1,5 +1,9 @@
 {% extends "base.html" %}
 
+{% block site_meta %}
+  {{ super() | replace(config.site_description | e, "The requested page could not be found. Find the FedRAMP Consolidated Rules for 2026, legacy documentation, Marketplace, and public notices.") | safe }}
+{% endblock %}
+
 {% block htmltitle %}
   <title>404 — Page not found | FedRAMP</title>
 {% endblock %}

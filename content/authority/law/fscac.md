@@ -1,4 +1,5 @@
 ---
+description: "Review the Federal Secure Cloud Advisory Committee’s purpose, duties, membership, and meeting procedures under the FedRAMP Authorization Act."
 tags:
   - FedRAMP
   - Legal Authority

@@ -1,4 +1,5 @@
 ---
+description: "Review the FedRAMP Authorization Act provisions on independent assessment services and declarations of foreign interests for assessors."
 tags:
   - Independent Assessors
   - Legal Authority

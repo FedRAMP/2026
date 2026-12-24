@@ -1,4 +1,5 @@
 ---
+description: "Compare FedRAMP 20x and Rev5 to choose a certification type based on how your cloud service runs and who manages its infrastructure."
 tags:
   - Cloud Service Providers
   - Guidance

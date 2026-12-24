@@ -1,4 +1,5 @@
 ---
+description: "Learn what independent assessors verify about cloud providers’ security evidence and how FedRAMP recognition relates to their responsibilities."
 tags:
   - Independent Assessors
   - Guidance

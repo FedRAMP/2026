@@ -1,4 +1,5 @@
 ---
+description: "Review the responsibilities cloud service providers take on when they seek FedRAMP Certification and offer services to federal agencies."
 tags:
   - Cloud Service Providers
   - Guidance

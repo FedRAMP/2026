@@ -1,4 +1,5 @@
 ---
+description: "Look up the statutory definitions that apply to agencies, cloud service providers, and assessors under the FedRAMP Authorization Act."
 tags:
   - FedRAMP
   - Legal Authority

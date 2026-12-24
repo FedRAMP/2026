@@ -2,9 +2,10 @@
 
 set -euo pipefail
 
-readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-readonly TOOLS_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
-readonly REPO_ROOT="$(git -C "${TOOLS_DIR}" rev-parse --show-toplevel)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+TOOLS_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+REPO_ROOT="$(git -C "${TOOLS_DIR}" rev-parse --show-toplevel)"
+readonly SCRIPT_DIR TOOLS_DIR REPO_ROOT
 readonly RULES_PATH="tools/rules"
 readonly RULES_WORKTREE="${REPO_ROOT}/${RULES_PATH}"
 readonly RULES_MODULE="tools/rules"
@@ -24,8 +25,14 @@ fi
 git -C "${REPO_ROOT}" submodule sync --recursive "${RULES_PATH}"
 git -C "${REPO_ROOT}" config --remove-section "submodule.fedramp-rules" 2>/dev/null || true
 git -C "${REPO_ROOT}" config "submodule.${RULES_MODULE}.branch" "${RULES_BRANCH}"
-if ! git -C "${RULES_WORKTREE}" rev-parse --git-dir >/dev/null 2>&1; then
+# Git walks up to the site repository from an empty submodule directory.
+# Initialize it first and verify the worktree before changing branches.
+if [[ ! -e "${RULES_WORKTREE}/.git" ]]; then
   git -C "${REPO_ROOT}" submodule update --init --depth 1 --checkout "${RULES_PATH}"
+fi
+if [[ "$(git -C "${RULES_WORKTREE}" rev-parse --show-toplevel)" != "${RULES_WORKTREE}" ]]; then
+  printf 'Could not verify the rules submodule at %s\n' "${RULES_WORKTREE}" >&2
+  exit 1
 fi
 git -C "${RULES_WORKTREE}" remote set-branches origin "${RULES_BRANCH}"
 git -C "${RULES_WORKTREE}" fetch --depth 1 origin \

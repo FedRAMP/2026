@@ -1,4 +1,5 @@
 ---
+description: "Learn when an agency’s sponsorship ends and how the provider, FedRAMP, and agency customers share ongoing monitoring after certification."
 tags:
   - Rev5
   - Federal Agencies

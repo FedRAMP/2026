@@ -1,4 +1,5 @@
 ---
+description: "Use the categories, exclusions, and examples in OMB M-24-15 to determine whether an agency’s use of a cloud service falls within FedRAMP."
 tags:
   - Federal Agencies
   - Cloud Service Providers

@@ -42,7 +42,7 @@ import {
   type OscalCatalogMetadata,
   type OscalControl,
 } from "./oscal-catalog";
-import { mergeGeneratedZensicalTags } from "./zensical-tags";
+import { affectedPartyZensicalTags, mergeGeneratedZensicalTags } from "./zensical-tags";
 
 export const RULES_FILE = resolveToolPath(DEFAULT_CONFIG.paths.rulesFile);
 export const OUTPUT_DIR = resolveToolPath(DEFAULT_CONFIG.paths.src);
@@ -57,7 +57,7 @@ export interface RulesDocument {
     title?: string;
     description?: string;
     version?: string;
-    meta?: { baseline?: string };
+    meta?: { baseline?: string; profiles?: Partial<Record<RuleType, string[]>> };
     last_updated?: string;
     default_artifacts?: Record<string, string[]>;
   };
@@ -653,6 +653,7 @@ interface DocumentViewModel {
   introduction?: string;
   title: string;
   description?: string;
+  yamlDescription?: string;
   purpose?: string;
   pictoSource?: GeneratedDocumentSource;
   pictoSpan?: string;
@@ -4344,6 +4345,62 @@ function configuredMappingAffectedParties(
   );
 }
 
+function pageDescription(artifact: BuildArtifact, rules: RulesDocument, config: ToolConfig): string {
+  const { title, sourceDocument, mappingId, context } = artifact;
+  const { baseline } = rules.info?.meta ?? {};
+  const release = baseline && rules.info?.version ? ` (${baseline}.v${rules.info.version})` : "";
+  const mapping = [
+    ...config.generated.ruleDocuments,
+    ...(config.generated.ksiDocuments ?? []),
+    ...(config.generated.referenceIndexDocuments ?? []),
+  ].find((item) => item.id === mappingId);
+  const type = mapping?.source.providerProfile;
+  const profile = type && mapping.source.classes?.length
+    ? `${humanizeVersion(type)} Class ${mapping.source.classes.join(", ")}`
+    : "";
+  const audience = affectedPartyZensicalTags(configuredMappingAffectedParties(config, mappingId))
+    .map((party) => party === "FedRAMP" ? party : party.toLowerCase()).join(" and ");
+  const subject = sourceDocument ? `${title} (${sourceDocument})` : title;
+  switch (artifact.documentType) {
+    case "FRR":
+      if (!sourceDocument && audience === "FedRAMP")
+        return `Review FedRAMP’s responsibilities for certification, assessment, and oversight across the consolidated rulesets for 2026${release}.`;
+      if (profile)
+        return `Review ${subject} rules for cloud service providers seeking or maintaining FedRAMP ${profile} Certification${release}.`;
+      if (audience)
+        return `Find ${subject} rules for ${audience} in the FedRAMP Consolidated Rules for 2026${release}.`;
+      return `Review the full ${subject} ruleset across FedRAMP certification types, classes, and stakeholders${release}.`;
+    case "FRR_REFERENCE_INDEX":
+      return profile
+        ? `Download the FedRAMP ${profile} provider profile and browse the applicable rulesets for initial and ongoing certification${release}.`
+        : context.description ?? title;
+    case "FRD":
+      return `Look up official terms, related concepts, and definitions used in the FedRAMP Consolidated Rules for 2026${release}.`;
+    case "KSI":
+      return profile
+        ? `Find the ${title} for FedRAMP ${profile} providers and review how to measure and verify security outcomes${release}.`
+        : `Browse the complete FedRAMP 20x ${title} by theme and compare expectations across certification classes${release}.`;
+    case "CTL":
+      return `Review ${title} for NIST SP 800-53 controls, including FedRAMP parameters and guidance by certification class${release}.`;
+    case "CTL_REFERENCE": {
+      const classes = context.controlReferenceClasses.length
+        ? context.controlReferenceClasses
+        : rules.info?.meta?.profiles?.rev5?.map((key) => key.toUpperCase()) ?? [];
+      const scope = classes.length
+        ? `${classes.length === 1 ? "Class" : "Classes"} ${new Intl.ListFormat("en").format(classes)}`
+        : "all Rev5 classes";
+      if (context.isFullControlReferenceIndex)
+        return `Browse NIST SP 800-53 control families, FedRAMP Rev5 baselines, and implementation guidance for ${scope}${release}.`;
+      return `Check ${title} controls, parameters, and FedRAMP Rev5 guidance for ${scope}${release}.`;
+    }
+    case "DEADLINES":
+      return `Check FedRAMP ${title} for cloud providers, including initial certification, ongoing adoption, and grace periods by ruleset${release}.`;
+    case "TRIGRAMS":
+    case "FRR_TAGGED_SUMMARY":
+      return `${(context.description ?? title).replace(/\.$/, "")}${release}.`;
+  }
+}
+
 function renderedArtifactAffectedParties(artifact: BuildArtifact): string[] {
   return uniqueApplicabilityValues(
     artifact.context.sections.flatMap((section) => [
@@ -6927,22 +6984,27 @@ export function collectArtifacts(
     : undefined;
   const searchContentTypes = new Set(["FRR", "KSI", "CTL", "CTL_REFERENCE"]);
 
-  return artifacts.map((artifact) => ({
-    ...artifact,
-    context: {
-      ...artifact.context,
-      searchExclude:
-        searchablePages !== undefined &&
-        searchContentTypes.has(artifact.documentType) &&
-        !searchablePages.has(artifact.relativePath),
-      tags: mergeGeneratedZensicalTags(
-        artifact.context.tags,
-        artifact.relativePath,
-        artifact.documentType,
-        generatedArtifactAffectedParties(artifact, config),
-      ),
-    },
-  }));
+  return artifacts.map((artifact) => {
+    const description = pageDescription(artifact, rules, config);
+    return {
+      ...artifact,
+      context: {
+        ...artifact.context,
+        description,
+        yamlDescription: JSON.stringify(description),
+        searchExclude:
+          searchablePages !== undefined &&
+          searchContentTypes.has(artifact.documentType) &&
+          !searchablePages.has(artifact.relativePath),
+        tags: mergeGeneratedZensicalTags(
+          artifact.context.tags,
+          artifact.relativePath,
+          artifact.documentType,
+          generatedArtifactAffectedParties(artifact, config),
+        ),
+      },
+    };
+  });
 }
 
 interface GeneratedManifest {

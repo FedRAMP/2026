@@ -1,0 +1,13 @@
+---
+description: {{{yamlDescription}}}
+{{#if searchExclude}}
+search:
+  exclude: true
+{{/if}}
+{{#if tags.length}}
+tags:
+{{#each tags}}
+  - {{this}}
+{{/each}}
+{{/if}}
+---

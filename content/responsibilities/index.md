@@ -1,4 +1,5 @@
 ---
+description: "Learn how FedRAMP works in 2026 and how federal agencies, cloud service providers, assessors, and advisors share responsibility for cloud security."
 tags:
   - FedRAMP
   - Guidance

@@ -1,4 +1,5 @@
 ---
+description: "Identify the 2011 federal cloud security memorandum that OMB rescinded in section X of M-24-15 and the date of the earlier policy."
 tags:
   - FedRAMP
   - Legal Authority

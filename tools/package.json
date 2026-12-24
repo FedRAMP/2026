@@ -2,6 +2,7 @@
   "name": "cr26-site-tools",
   "type": "module",
   "private": true,
+  "packageManager": "bun@1.5.0",
   "scripts": {
     "deploy": "bun run ./scripts/deploy.ts",
     "build": "bun run ./scripts/build.ts",
@@ -15,7 +16,7 @@
     "test": "bun test --timeout 60000"
   },
   "devDependencies": {
-    "@types/bun": "latest",
+    "@types/bun": "1.5.0",
     "handlebars": "^4.7.9"
   },
   "peerDependencies": {

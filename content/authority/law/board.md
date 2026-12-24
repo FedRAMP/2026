@@ -1,4 +1,5 @@
 ---
+description: "Read the FedRAMP Authorization Act provisions on the Board’s membership and its recommendations to GSA on cloud security assessments."
 tags:
   - FedRAMP
   - Legal Authority

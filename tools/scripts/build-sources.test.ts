@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { parse } from "smol-toml";
+import { get_encoding } from "tiktoken";
 import { buildSources } from "./build-sources";
 import type { RulesDocument } from "./build-markdown";
 import { loadToolConfig, resolveToolPath } from "./config";
@@ -9,6 +11,8 @@ import { loadToolConfig, resolveToolPath } from "./config";
 async function fixtureExporter(root: string, script = 'console.log("{}")') {
   const dir = path.join(root, "tools");
   await mkdir(dir, { recursive: true });
+  await mkdir(path.join(root, "schemas"), { recursive: true });
+  await writeFile(path.join(root, "schemas/fedramp-consolidated-rules.schema.json"), "{}");
   await writeFile(path.join(dir, "export-profile.ts"), script);
 }
 
@@ -26,8 +30,12 @@ test("definitions and all provider downloads match the rules CLI", async () => {
     await buildSources(config);
     const out = path.join(temp, "sources/latest");
     const read = (name: string) => readFile(path.join(out, name), "utf8");
-    const datasets = ["consolidated-rules", "definitions"];
-    const names = await readdir(out);
+    const manifest = JSON.parse(await read("manifest.json"));
+    const datasets = new Map([
+      ["consolidated-rules", manifest.consolidated],
+      ["definitions", manifest.definitions],
+    ]);
+    const names = (await readdir(out)).filter((name) => name !== "manifest.json" && name !== "index.html");
     const index = await readFile(path.join(temp, "sources/rules.md"), "utf8");
     for (const name of names.filter((name) => name.endsWith(".json"))) {
       expect(index).toContain(`](latest/${name})`);
@@ -40,19 +48,39 @@ test("definitions and all provider downloads match the rules CLI", async () => {
     const script = resolveToolPath("rules/tools/export-profile.ts");
     const definitions = await Bun.$`${process.execPath} ${script} definitions`.quiet();
     expect(await read("fedramp-definitions.json")).toBe(definitions.text());
-    for (const type of ["20x", "rev5"]) {
-      for (const key of type === "20x" ? "abc" : "bcd") {
+    const profileKeys: string[] = [];
+    for (const [type, classes] of Object.entries(source.info!.meta!.profiles!)) {
+      for (const key of classes) {
         const dataset = `providers-${type}-class-${key}-rules`;
-        datasets.push(dataset);
+        profileKeys.push(`${type}-${key}`);
+        datasets.set(dataset, manifest.profiles[`${type}-${key}`]);
         const direct = await Bun.$`${process.execPath} ${script} ${type} ${key.toUpperCase()}`.quiet();
         expect(await read(`fedramp-${dataset}.json`)).toBe(direct.text());
       }
     }
-    const expectedNames = datasets.flatMap((dataset) => [
-      `fedramp-${dataset}.json`,
-      `fedramp-${dataset}-min.json`,
-    ]);
+    expect(Object.keys(manifest.profiles).sort()).toEqual(profileKeys.sort());
+    const project = parse(await readFile(navigation, "utf8")).project as { site_url: string };
+    const expectedNames: string[] = [];
+    const tokenizer = get_encoding("o200k_base");
+    for (const [dataset, pair] of datasets) {
+      for (const [format, suffix] of [["formatted", ""], ["minified", "-min"]] as const) {
+        const name = `fedramp-${dataset}${suffix}.json`;
+        expectedNames.push(name);
+        const contents = await readFile(path.join(out, name));
+        expect(pair[format]).toEqual({
+          url: new URL(`sources/latest/${name}`, project.site_url).href,
+          bytes: contents.byteLength,
+          approx_tokens: tokenizer.encode_ordinary(contents.toString()).length,
+          sha256: Bun.CryptoHasher.hash("sha256", contents, "hex"),
+        });
+      }
+    }
+    tokenizer.free();
     expect(names.sort()).toEqual(expectedNames.sort());
+    expect(manifest.release).toBe(releaseName);
+    expect(manifest.last_updated).toBe(source.info!.last_updated);
+    expect(manifest.baseline).toBe(source.info!.meta!.baseline);
+    expect(manifest.version).toBe(source.info!.version);
     expect(await readdir(path.join(temp, "sources")).then(names => names.filter(name => name.endsWith(".md")))).toEqual(["rules.md"]);
     for (const name of expectedNames) {
       const pinned = name.replace(/(-min)?\.json$/, `-${releaseName}$1.json`);

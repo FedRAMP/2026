@@ -1,4 +1,5 @@
 ---
+description: "Compare the cost, preparation, and assurance of FedRAMP Certification Classes to choose a starting class that fits your cloud service and customers."
 tags:
   - Cloud Service Providers
   - Guidance

@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +30,7 @@ export interface ToolPathsConfig {
   rulesFile: string;
   oscalCatalogFile: string;
   template: string;
+  downloadIndexTemplate: string;
   partials: string;
   zensicalConfig: string;
 }
@@ -301,19 +303,38 @@ export function relativeToTools(absolutePath: string): string {
   return path.relative(TOOLS_DIR, absolutePath);
 }
 
-// zensical is installed into the project's uv-managed venv (see tools/README.md),
-// not onto the ambient PATH. `uv run --project` depends on undocumented
-// fallback behavior when no pyproject.toml is present (it varies across uv
-// versions and broke in CI), so call the venv binary directly instead.
+// Check the actual build and preview runtimes against the installer inputs.
+// A virtual environment can outlive a change to the project's Python pin.
 export function zensicalBinary(): string {
-  const binary = path.join(TOOLS_DIR, ".venv", "bin", "zensical");
-  const result = Bun.spawnSync([binary, "--version"]);
-  const version = result.stdout.toString().trim();
-  // Older versions silently discard the llmstxt preprocess setting.
-  if (result.exitCode !== 0 || !Bun.semver.satisfies(version, ">=0.1.3")) {
-    throw new Error("Markdown exports require Zensical 0.1.3 or later. From tools/, run uv pip install -r requirements.in.");
+  const versions = readFileSync(resolveToolPath(".tool-versions"), "utf8");
+  const requirements = readFileSync(resolveToolPath("requirements.in"), "utf8");
+  const bin = resolveToolPath(".venv/bin");
+  function installed(name: string) {
+    const binary = path.join(bin, name);
+    if (!existsSync(binary)) return "missing";
+    const result = Bun.spawnSync([binary, "--version"]);
+    if (result.exitCode !== 0) return "unable to read version";
+    return result.stdout
+      .toString()
+      .trim()
+      .replace(/^Python /, "");
   }
-  return binary;
+  for (const [tool, expected, actual] of [
+    ["Bun", /^bun\s+(\S+)/m.exec(versions)?.[1], Bun.version],
+    ["Python", /^python\s+(\S+)/m.exec(versions)?.[1], installed("python")],
+    [
+      "Zensical",
+      /^zensical==([^\s]+)/m.exec(requirements)?.[1],
+      installed("zensical"),
+    ],
+  ] as const) {
+    if (!expected) throw new Error(`Missing version pin for ${tool}.`);
+    if (expected !== actual)
+      throw new Error(
+        `Expected ${tool} ${expected}, found ${actual}. Follow README.md#build-locally to refresh the toolchain.`,
+      );
+  }
+  return path.join(bin, "zensical");
 }
 
 export function toPosixPath(filePath: string): string {

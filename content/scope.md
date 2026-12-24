@@ -1,4 +1,5 @@
 ---
+description: "Use examples and exclusions to help federal agencies determine whether a specific use of a cloud product or service falls within FedRAMP."
 tags:
   - Federal Agencies
   - Cloud Service Providers

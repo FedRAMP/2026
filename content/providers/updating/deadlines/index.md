@@ -1,4 +1,5 @@
 ---
+description: "Find adoption deadlines for FedRAMP 20x and Rev5 providers and learn how to read effective dates, grace periods, and expiration dates."
 tags:
   - Cloud Service Providers
   - Deadlines

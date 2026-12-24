@@ -11,6 +11,8 @@ import {
   assertManualHtml,
 } from "./test-support/source-contract";
 import Handlebars from "handlebars";
+import { assertLlmExports } from "./test-support/llm-exports";
+import { narrativeMarkdown } from "./build-llms";
 import { parse as parseToml } from "smol-toml";
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFile, spawn } from "node:child_process";
@@ -1942,7 +1944,7 @@ describe("build-markdown", () => {
         "utf8",
       );
       expect(contents).toContain("# Custom FedRAMP Definitions");
-      expect(contents).toStartWith(
+      expect(contents.replace(/^description: .*\n/m, "")).toStartWith(
         [
           "---",
           "tags:",
@@ -2312,7 +2314,30 @@ describe("manual content source drift", () => {
 });
 
 describe("build pipeline", () => {
-  test("Markdown exports use the configured site URL", async () => {
+  test("the narrative corpus cleans UI markup while retaining ratings and code examples", () => {
+    const source = new URL("https://example.test/docs/guide.md");
+    const site = {
+      published: "https://published.test/docs/",
+      current: "https://example.test/docs/",
+    };
+    const code =
+      "`[example](a.md){ data-preview }`\n\n```\n:lucide-book:{ .lg }\n```";
+    const body = [
+      ":lucide-book:{ .lg }[Guide](a.md){ data-preview }",
+      ":material-star-box-outline:{ .lg }:lucide-circle-dollar-sign:{ .lg }",
+      "[Index](https://published.test/docs/rules/index.md#downloads) [Other](https://published.test/other/)",
+      code,
+    ].join("\n");
+    expect(
+      narrativeMarkdown(body, source, new URL("guide/", source), site),
+    ).toBe(
+      "[Guide](https://example.test/docs/a/)\n★$\n" +
+        "[Index](https://example.test/docs/rules/index.md#downloads) [Other](https://published.test/other/)\n" +
+        code,
+    );
+  });
+
+  test("Markdown exports keep links to HTML-only pages on the configured site", async () => {
     const tempDir = await mkdtemp(path.join(tmpdir(), "cr26-llms-"));
     const toolsDir = path.join(tempDir, "tools");
     const scriptsDir = path.join(toolsDir, "scripts");
@@ -2320,19 +2345,47 @@ describe("build pipeline", () => {
 
     try {
       await mkdir(scriptsDir, { recursive: true });
-      await writeFile(hook, await readFile(resolveToolPath("scripts/llms-preprocess.py")));
+      await writeFile(
+        hook,
+        await readFile(resolveToolPath("scripts/llms-preprocess.py")),
+      );
       await writeFile(
         path.join(toolsDir, "config.json"),
-        JSON.stringify({ paths: { zensicalConfig: "../zensical.toml" } }),
+        JSON.stringify({
+          paths: { zensicalConfig: "../zensical.toml", src: "." },
+          generated: { manifest: "pages.json" },
+        }),
       );
-      for (const site of ["https://example.test/2026/", "https://preview.example.test/2026/"]) {
-        await writeFile(path.join(tempDir, "zensical.toml"), `[project]\nsite_url = "${site}"\n`);
-        const { stdout } = await execFileAsync(resolveToolPath(".venv/bin/python"), [
-          "-c",
-          "import importlib.util, sys; spec = importlib.util.spec_from_file_location('hook', sys.argv[1]); hook = importlib.util.module_from_spec(spec); spec.loader.exec_module(hook); print(hook.preprocess('', 'providers/example/index.md'))",
-          hook,
-        ]);
-        expect(stdout).toContain(`href="${site}sources/#agents"`);
+      await writeFile(
+        path.join(toolsDir, "pages.json"),
+        JSON.stringify({
+          files: ["rules/index.md", "definitions.md"],
+        }),
+      );
+      const links =
+        '<a href="../rules/#id">Rules</a><a href="../definitions/">Terms</a><a href="../help/">Help</a>' +
+        '<a href="https://example.test/2026/latest/manifest.json">JSON</a><a href="https://example.test/other/">Other</a>';
+      for (const site of [
+        "https://example.test/2026/",
+        "https://preview.example.test/2026/",
+      ]) {
+        await writeFile(
+          path.join(tempDir, "zensical.toml"),
+          `[project]\nsite_url = "${site}"\n[project.extra]\npublished_url = "https://example.test/2026/"\n`,
+        );
+        const { stdout } = await execFileAsync(
+          resolveToolPath(".venv/bin/python"),
+          [
+            "-c",
+            "import runpy, sys; print(runpy.run_path(sys.argv[1])['preprocess'](sys.argv[2], 'guide/index.md'))",
+            hook,
+            links,
+          ],
+        );
+        expect(stdout.trim()).toBe(
+          `<a href="${site}rules/#id">Rules</a><a href="${site}definitions/">Terms</a><a href="../help/">Help</a>` +
+            `<a href="${site}latest/manifest.json">JSON</a><a href="https://example.test/other/">Other</a>`,
+        );
       }
     } finally {
       await rm(tempDir, { recursive: true, force: true });
@@ -2359,20 +2412,29 @@ describe("build pipeline", () => {
     );
     expect(stdout).toContain("Build finished");
 
-    const pageDir = path.join(htmlPath, "sources/rules");
+    const rulesIndex = "sources/rules.md";
+    const pageDir = path.dirname(markdownToHtmlPath(htmlPath, rulesIndex));
+    const rulesExport = path.relative(htmlPath, path.join(pageDir, "index.md"));
     const downloadPage = await readFile(path.join(pageDir, "index.html"), "utf8");
     const sourceDir = path.join(srcPath, "sources/latest");
-    const downloads = (await listRelativeFiles(sourceDir)).filter((name) => name.endsWith(".json"));
+    const downloads = (await listRelativeFiles(sourceDir)).filter(
+      (name) => name.endsWith(".json") && name !== "manifest.json",
+    );
     expect(downloads.length).toBeGreaterThan(0);
     const linkedFiles = [...downloadPage.matchAll(/href="([^"]+\.json)"/g)]
       .map(([, href]) => path.resolve(pageDir, href!));
     const downloadsDir = path.join(htmlPath, "sources/latest");
-    expect(linkedFiles.sort()).toEqual(downloads.map(name => path.join(downloadsDir, name)).sort());
-    for (const name of downloads) {
+    const release = `${rules.info!.meta!.baseline}.v${rules.info!.version}`;
+    const schema = path.join(htmlPath, "sources", release, path.basename(RULES_SCHEMA_FILE));
+    expect(linkedFiles.sort()).toEqual([schema, ...downloads.map(name => path.join(downloadsDir, name))].sort());
+    const listing = await readFile(path.join(downloadsDir, "index.html"), "utf8");
+    const listedFiles = [...listing.matchAll(/<a href="([^"]+\.json)"/g)].map(([, href]) => href);
+    expect(listedFiles.sort()).toEqual([...downloads, "manifest.json"].sort());
+    for (const name of [...downloads, "manifest.json"]) {
       expect(await readFile(path.join(downloadsDir, name))).toEqual(await readFile(path.join(sourceDir, name)));
     }
 
-    const sourcesMarkdown = await readFile(path.join(srcPath, "sources/rules.md"), "utf8");
+    const sourcesMarkdown = await readFile(path.join(srcPath, rulesIndex), "utf8");
     for (const mapping of config.generated.referenceIndexDocuments ?? []) {
       const type = mapping.source.providerProfile;
       if (!type) continue;
@@ -2392,49 +2454,29 @@ describe("build pipeline", () => {
     expect(manifest.files).toEqual(expectedGeneratedFiles);
 
     const { content } = await sources();
-    const narrativeFiles = [...content.keys()].filter((name) => name.endsWith(".md")).sort();
-    const corpus = await readFile(path.join(htmlPath, "llms-full.txt"), "utf8");
-    const entries = corpus.trimEnd().split(/\n\n---\n\n(?=Source: content\/)/);
-    expect(entries.map((entry) => entry.split("\n", 1)[0])).toEqual(
-      narrativeFiles.map((name) => `Source: content/${name}`),
-    );
-    // The corpus relocates link destinations but preserves the surrounding Markdown.
-    const omitDestinations = (text: string) => text.replace(/\]\(<?[^\s)<>]+>?/g, "](");
-    for (const [i, name] of narrativeFiles.entries()) {
-      const source = content.get(name)!.toString()
-        .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "")
-        .replace(/<!--[\s\S]*?-->/g, "").trim();
-      const body = entries[i]!.split("\n").slice(4).join("\n");
-      expect(omitDestinations(body), name).toBe(omitDestinations(source));
-    }
-
-    const index = await readFile(path.join(htmlPath, "llms.txt"), "utf8");
-    const zensicalConfig = await readFile(
-      resolveToolPath(config.paths.zensicalConfig),
-      "utf8",
-    );
-    const { site_url: site } = parseToml(zensicalConfig).project as {
+    await assertLlmExports(await listRelativeFiles(htmlPath), rulesIndex);
+    const zensicalConfig = await readFile(resolveToolPath(config.paths.zensicalConfig), "utf8");
+    const { site_url: site, extra: { published_url: published } } = parseToml(zensicalConfig).project as {
       site_url: string;
+      extra: { published_url: string };
     };
-    for (const link of ["llms-full.txt", "sources/#agents", "sources/rules/"])
-      expect(index).toContain(`](${link})`);
-    const pages = (await listRelativeFiles(srcPath)).filter((name) => name.endsWith(".md"));
-    const exportLinks = [...index.matchAll(/^- .*?\]\(<([^>]+)>\)$/gm)].map((match) => match[1]);
-    expect(exportLinks).toHaveLength(pages.length);
-    for (const name of pages) {
-      const output = path.relative(htmlPath, markdownToHtmlPath(htmlPath, name)).replace(/\.html$/, ".md");
-      expect(exportLinks).toContain(site + output);
-      const markdown = await readFile(path.join(htmlPath, output), "utf8");
-      if (content.has(name)) {
-        const title = content.get(name)!.toString().match(/^# (.+)$/m)?.[1];
-        expect(markdown, name).toContain(title!);
-        expect(corpus).toContain(`Source: content/${name}\nTitle: ${title}\n`);
-      } else {
-        const match = /^\[[^\]\n]+\]\(<([^>]+)>\)$/.exec(markdown.trim());
-        expect(match, name).not.toBeNull();
-        expect(new URL(match![1]!, new URL(output, site)).href, name).toBe(
-          new URL("sources/#agents", site).href,
-        );
+    const markdown = await readFile(path.join(htmlPath, rulesExport), "utf8");
+    const urls = [...markdown.matchAll(/\]\(<([^>]+\.json)>\)/g)].map(([, url]) => url);
+    expect(urls.sort()).toEqual(linkedFiles.map((file) => site + path.relative(htmlPath, file)).sort());
+    expect(markdown).toContain(release);
+    expect(markdown).toContain(rules.info!.last_updated!);
+    const changes = sourcesMarkdown.split(/^## /m).at(-1)!;
+    expect(markdown).toContain(`## ${changes.split("\n")[0]}`);
+    expect(markdown.match(/^- /gm)?.length).toEqual(changes.match(/^- /gm)?.length);
+    const latest = JSON.parse(await readFile(path.join(downloadsDir, "manifest.json"), "utf8"));
+    expect(latest.schema_url).toBe(site + path.relative(htmlPath, schema));
+    expect(markdown).toContain(latest.schema_url);
+    expect(await readFile(path.join(htmlPath, latest.schema_url.slice(site.length)))).toEqual(
+      await readFile(RULES_SCHEMA_FILE),
+    );
+    for (const dataset of [latest.consolidated, latest.definitions, ...Object.values(latest.profiles)]) {
+      for (const { url, bytes, approx_tokens } of [dataset.formatted, dataset.minified]) {
+        expect(markdown).toContain(`(<${url}>) (${bytes.toLocaleString("en-US")} bytes, \\~${approx_tokens.toLocaleString("en-US")} tokens)`);
       }
     }
     expect(await readFile(path.join(htmlPath, "sources/index.html"), "utf8")).toContain('id="agents"');
@@ -2442,8 +2484,13 @@ describe("build pipeline", () => {
     for (const [filename, source] of content) {
       assertManualCopy(source, copies.get(filename), filename);
       if (filename.endsWith(".md")) {
+        // Preview links and download commands target the preview build. The
+        // copied Markdown above must still match the checked-in bytes.
+        const expected = source.toString()
+          .replaceAll(`](${published}`, `](${site}`)
+          .replaceAll(`${published}sources/latest/`, `${site}sources/latest/`);
         assertManualHtml(
-          source.toString(),
+          expected,
           await readFile(markdownToHtmlPath(htmlPath, filename), "utf8"),
           filename,
         );

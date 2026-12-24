@@ -422,7 +422,7 @@ nav = [
 ]
 
 site_name = "FedRAMP Consolidated Rules for 2026"
-site_description = "This site contains FedRAMP's Consolidated Rules for 2026."
+site_description = "Official FedRAMP Consolidated Rules for 2026 (CR26) with certification requirements, timelines, and guidance for cloud providers, federal agencies, assessors, and advisors."
 site_author = "pete@fedramp.gov"
 docs_dir = "src/"
 site_dir = "html/"
@@ -440,6 +440,8 @@ extra_javascript = [
 ]
 
 [project.extra]
+# Preview builds change site_url. Keep absolute links in Markdown exports on the selected site.
+published_url = "https://www.fedramp.gov/2026/"
 dark_logo = "assets/fr-only-logo-white.png"
 # Keep this control-family list collapsible while other reference groups stay open.
 collapsible_navigation_indexes = ["reference/controls/"]
@@ -610,10 +612,21 @@ logo = "overrides/assets/fr-only-logo-black.png"
 [project.plugins.llmstxt]
 preprocess = "tools/scripts/llms-preprocess.py"
 markdown_description = """
-For provider questions, download the JSON for the certification type and class from [Latest Rules](sources/rules/). That page also lists definitions and the complete rules for other actors and cross-profile questions. Follow the [agent guide](sources/#agents) to identify the release and cite a rule.
+Find download URLs, the schema, and checksums in the [JSON manifest]({{site_url}}sources/latest/manifest.json) or browse [Latest Rules]({{site_url}}sources/rules/index.md) for downloads and release notes. For provider questions, use the JSON profile for the certification type and class. Use the consolidated rules for other actors and cross-profile questions. Follow the [agent guide]({{site_url}}sources/index.md#agents) to identify the release and cite a rule.
 
-Use the page index below to find guidance, or search the [full narrative text](llms-full.txt) and cite the published page URL. Markdown exports of generated rule pages point back to the agent guide for the machine-readable records.
+Auto-generated rule, KSI, definition, and Rev5 control pages do not publish Markdown mirrors; use the JSON files listed in `manifest.json` or `sources/rules/index.md` instead.
+
+Use the page index below to find guidance, or search the [full narrative text]({{site_url}}llms-full.txt) and cite the published page URL.
 """
 
-[project.plugins.llmstxt.sections]
-Pages = ["*.md", "**/*.md"]
+# The build expands these directories into explicit llmstxt sections with
+# descriptions from content/ and the generated Latest Rules download index.
+[project.extra.llm_sections]
+"Overview & Governance" = ["", "reference"]
+"Cloud Service Providers" = ["providers"]
+"Federal Agencies" = ["agencies"]
+"Independent Assessors" = ["assessors"]
+"Advisors" = ["advisors"]
+"FedRAMP Responsibilities" = ["responsibilities"]
+"Authority (Law & M-24-15)" = ["authority"]
+"Source Data" = ["sources"]

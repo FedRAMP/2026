@@ -1,4 +1,5 @@
 ---
+description: "Read section 3613 of the FedRAMP Authorization Act on agency heads’ duties to promote cloud services and reuse security assessments."
 tags:
   - Federal Agencies
   - Legal Authority

@@ -1,4 +1,5 @@
 ---
+description: "Track key dates for the 2026 FedRAMP rules, including adoption milestones and transition deadlines for cloud providers using Rev5 and 20x."
 tags:
   - Federal Agencies
   - Cloud Service Providers

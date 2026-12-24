@@ -1,4 +1,5 @@
 ---
+description: "Find the sections of the FedRAMP Authorization Act that define the program and assign duties to GSA, OMB, federal agencies, and the Board."
 tags:
   - FedRAMP
   - Legal Authority

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>FedRAMP rules downloads ({{release}})</title>
+    <meta name="description" content="Browse the formatted and minified FedRAMP JSON downloads for {{release}} and open the manifest to check file sizes and SHA-256 checksums.">
+    <link rel="alternate" type="application/json" href="manifest.json">
+  </head>
+  <body>
+    <main>
+      <h1>FedRAMP rules downloads ({{release}})</h1>
+      <p>Released on {{last_updated}}. See <a href="../rules/">Latest Rules</a> for help choosing a file.</p>
+      <p><a href="../rules/index.md">Markdown download guide</a> · <a href="manifest.json">JSON manifest</a></p>
+      <ul>
+        {{#each files}}
+        <li><a href="{{this}}">{{this}}</a></li>
+        {{/each}}
+      </ul>
+    </main>
+  </body>
+</html>

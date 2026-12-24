@@ -1,4 +1,5 @@
 ---
+description: "Find the FedRAMP responsibilities OMB M-24-15 assigns to GSA, the FedRAMP Board, the Technical Advisory Group, and federal agencies."
 tags:
   - Federal Agencies
   - Cloud Service Providers

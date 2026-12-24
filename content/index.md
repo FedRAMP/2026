@@ -1,4 +1,5 @@
 ---
+description: "Find the 2026 FedRAMP rules, definitions, deadlines, and guidance for cloud service providers, federal agencies, independent assessors, and advisors."
 tags:
   - Guidance
 title: "2026"

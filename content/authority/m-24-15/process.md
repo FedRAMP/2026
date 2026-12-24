@@ -1,4 +1,5 @@
 ---
+description: "Read OMB M-24-15 on how agencies can reuse FedRAMP authorizations, apply the presumption of adequacy, and evaluate authorization paths."
 tags:
   - Federal Agencies
   - Cloud Service Providers

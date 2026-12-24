@@ -1,4 +1,5 @@
 ---
+description: "Read OMB’s vision for FedRAMP in M-24-15, including how the program helps agencies adopt cloud services and reuse security assessments."
 tags:
   - FedRAMP
   - Legal Authority

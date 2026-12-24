@@ -1,4 +1,5 @@
 ---
+description: "Follow the steps for an agency’s initial authorization, from defining security needs to evaluating a FedRAMP Certified service and documenting risk."
 tags:
   - Federal Agencies
   - Guidance

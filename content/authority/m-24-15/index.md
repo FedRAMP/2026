@@ -1,4 +1,5 @@
 ---
+description: "Navigate OMB Memorandum M-24-15 for federal agencies, from FedRAMP’s scope and authorization process to monitoring and implementation."
 tags:
   - FedRAMP
   - Legal Authority

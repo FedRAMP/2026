@@ -1,4 +1,5 @@
 ---
+description: "Find out how providers can list a cloud service on the FedRAMP Marketplace during initial implementation and which listing rules apply."
 tags:
   - Cloud Service Providers
   - Guidance

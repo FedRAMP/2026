@@ -1,4 +1,5 @@
 ---
+description: "Read OMB M-24-15 guidance for agencies on automating FedRAMP processes, exchanging data, maintaining service inventories, and reusing certifications."
 tags:
   - Federal Agencies
   - Cloud Service Providers

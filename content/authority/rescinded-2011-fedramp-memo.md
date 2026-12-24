@@ -1,4 +1,5 @@
 ---
+description: "Read the rescinded 2011 memorandum that established FedRAMP for federal agencies and described the original cloud authorization process."
 tags:
   - FedRAMP
   - Legal Authority

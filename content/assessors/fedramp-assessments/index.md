@@ -1,4 +1,5 @@
 ---
+description: "See how independent assessors use evidence and professional judgment to verify a provider’s security outcomes and report FedRAMP findings."
 tags:
   - Independent Assessors
   - Guidance

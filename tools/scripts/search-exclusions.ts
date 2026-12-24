@@ -4,12 +4,8 @@ function record(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-/** Resolve exact Markdown paths below the selected Zensical navigation sections. */
-export function searchableNavigationPages(
-  config: unknown,
-  sectionPaths: string[][],
-): Set<string> {
-  const nav = record(record(config)?.project)?.nav;
+/** Collect Markdown paths in navigation order, including unlabeled pages. */
+export function navigationPages(nav: unknown): Set<string> {
   const pages = new Set<string>();
   function collect(node: unknown): void {
     if (typeof node === "string") {
@@ -20,7 +16,17 @@ export function searchableNavigationPages(
       Object.values(record(node) ?? {}).forEach(collect);
     }
   }
+  collect(nav);
+  return pages;
+}
 
+/** Resolve exact Markdown paths below the selected Zensical navigation sections. */
+export function searchableNavigationPages(
+  config: unknown,
+  sectionPaths: string[][],
+): Set<string> {
+  const nav = record(record(config)?.project)?.nav;
+  const pages = new Set<string>();
   for (const sectionPath of sectionPaths) {
     if (sectionPath.length === 0) {
       throw new Error("Search navigation section path must not be empty");
@@ -43,7 +49,7 @@ export function searchableNavigationPages(
         );
       }
     }
-    collect(node);
+    for (const page of navigationPages(node)) pages.add(page);
   }
   return pages;
 }

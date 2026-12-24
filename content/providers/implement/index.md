@@ -1,4 +1,5 @@
 ---
+description: "Plan the initial implementation of a FedRAMP Certification Profile, from listing a cloud service to preparing evidence for independent assessment."
 tags:
   - Cloud Service Providers
   - Guidance

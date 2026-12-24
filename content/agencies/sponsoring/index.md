@@ -1,4 +1,5 @@
 ---
+description: "Review when federal agencies may sponsor a FedRAMP Rev5 Certification, what sponsorship involves, and how to handle an existing sponsorship."
 tags:
   - Rev5
   - Federal Agencies

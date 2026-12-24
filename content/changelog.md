@@ -1,4 +1,5 @@
 ---
+description: "Track changes to the FedRAMP Consolidated Rules for 2026, including updates to agency guidance, provider references, and data downloads."
 tags:
   - Historical
 picto:

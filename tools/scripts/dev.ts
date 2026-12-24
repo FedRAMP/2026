@@ -2,7 +2,7 @@ import { buildSources } from "./build-sources";
 import { parse as parseToml } from "smol-toml";
 import { searchableNavigationPages } from "./search-exclusions";
 import { spawn } from "node:child_process";
-import { buildLlmCorpus } from "./build-llms";
+import { buildLlmExports, runtimeConfigPath } from "./build-llms";
 import fs, { watch } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -151,7 +151,6 @@ async function runPipeline(
       console.log(`[dev] copied ${deploySummary.copiedFiles} content files`);
     }
 
-    await buildLlmCorpus(config);
     if (fullDeployPending || request.regenerate || searchSignature !== lastSearchSignature) {
       const profiles = await buildSources(config);
       const summary = await buildMarkdown(config, profiles);
@@ -160,6 +159,7 @@ async function runPipeline(
     } else {
       console.log("[dev] navigation only; skipped Markdown generation");
     }
+    await buildLlmExports(config);
     fullDeployPending = false;
     lastSearchSignature = searchSignature;
     onPipelineSuccess?.();
@@ -495,7 +495,7 @@ async function main(): Promise<void> {
       [
         "serve",
         "-f",
-        zensicalConfig,
+        runtimeConfigPath(config),
         ...process.argv
           .slice(2)
           .filter((arg, index) => !(index === 0 && arg === "--")),
@@ -602,6 +602,9 @@ async function main(): Promise<void> {
   const exporterWatcher = watch(path.join(path.dirname(rulesFile), "tools"), { recursive: true }, (_event, name) => {
     if (name === "export-profile.ts" || name?.startsWith("src/")) schedulePipeline("profile exporter change");
   });
+  const schemaWatcher = watch(path.join(path.dirname(rulesFile), "schemas"), () => {
+    schedulePipeline("rules schema change");
+  });
 
   const oscalCatalogWatcher = watch(oscalCatalogFile, () => {
     schedulePipeline("OSCAL catalog change");
@@ -619,6 +622,7 @@ async function main(): Promise<void> {
     navigationWatcher.close();
     rulesWatcher.close();
     exporterWatcher.close();
+    schemaWatcher.close();
     oscalCatalogWatcher.close();
 
     if (zensical && !zensical.killed) {

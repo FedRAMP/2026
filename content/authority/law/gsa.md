@@ -1,4 +1,5 @@
 ---
+description: "Read how the FedRAMP Authorization Act establishes the program within GSA and assigns responsibilities to the GSA Administrator."
 tags:
   - FedRAMP
   - Legal Authority

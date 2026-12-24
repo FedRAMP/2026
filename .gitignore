@@ -3,6 +3,7 @@
 /node_modules/
 /html/
 /src/
+/.zensical-llms.toml
 /output/
 /CLAUDE.md
 /tools/.venv

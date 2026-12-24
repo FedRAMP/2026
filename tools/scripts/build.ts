@@ -1,15 +1,10 @@
 import { spawn } from "node:child_process";
 import { rm } from "node:fs/promises";
 import path from "node:path";
-import { buildLlmCorpus } from "./build-llms";
+import { buildLlmExports, runtimeConfigPath } from "./build-llms";
 import { buildSources } from "./build-sources";
 import { buildMarkdown } from "./build-markdown";
-import {
-  REPO_ROOT,
-  loadToolConfig,
-  resolveToolPath,
-  zensicalBinary,
-} from "./config";
+import { REPO_ROOT, loadToolConfig, zensicalBinary } from "./config";
 import { deploy } from "./deploy";
 
 function runCommand(command: string, args: string[]): Promise<void> {
@@ -37,13 +32,14 @@ function runCommand(command: string, args: string[]): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  const zensical = zensicalBinary();
   const config = await loadToolConfig();
   const deploySummary = await deploy({ clearHtml: false });
   console.log(`Files copied: ${deploySummary.copiedFiles}`);
   console.log(`Deploy execution time: ${deploySummary.executionTimeMs}ms`);
 
   const profiles = await buildSources(config);
-  await buildLlmCorpus(config);
+  await buildLlmExports(config);
   const buildSummary = await buildMarkdown(config, profiles);
   console.log(`Generated ${buildSummary.artifactCount} markdown files.`);
   for (const artifact of buildSummary.artifacts) {
@@ -51,12 +47,12 @@ async function main(): Promise<void> {
   }
 
   await rm(path.join(REPO_ROOT, ".cache"), { recursive: true, force: true });
-  await runCommand(zensicalBinary(), [
+  await runCommand(zensical, [
     "build",
     "--clean",
     "--strict",
     "-f",
-    resolveToolPath(config.paths.zensicalConfig),
+    runtimeConfigPath(config),
   ]);
 }
 

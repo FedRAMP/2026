@@ -1,4 +1,5 @@
 ---
+description: "Review changes for cloud service providers in the 2026 FedRAMP rules, including new terminology, the move to 20x, and phased adoption."
 tags:
   - Cloud Service Providers
   - Guidance

@@ -1,5 +1,12 @@
 {% extends "base.html" %}
 
+{% block content %}
+  {# Keep CR26 links and download examples on the host selected for this build. #}
+  {% set published = config.extra.published_url %}
+  {{ super() | replace('href="' ~ published, 'href="' ~ config.site_url)
+             | replace(published ~ 'sources/latest/', config.site_url ~ 'sources/latest/') | safe }}
+{% endblock %}
+
 {% block announce %}
 For help with completing your migration to the VDR/VER, please see the <a href="https://www.fedramp.gov/vdr-migration/">VDR/VER Migration Resources site</a>.
 {% endblock %}

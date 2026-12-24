@@ -1,4 +1,5 @@
 ---
+description: "Read how OMB M-24-15 directs FedRAMP to work with the cloud industry and provide a central point of contact for service providers."
 tags:
   - Cloud Service Providers
   - Independent Assessors

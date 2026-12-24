@@ -16,9 +16,11 @@ jobs:
   site:
     uses: FedRAMP/shared-workflows/.github/workflows/build-fr-zensical.yml@v1
     with:
-      # Requires the shared workflow's deploy input before this caller is merged.
+      # Pages hosts the preview. The production importer builds with this disabled.
+      preview-urls: true
       deploy: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
-      use-bun: true
       submodules: true
-      venv-path: tools/.venv
+      # Keep the shared runner's dependencies separate from the project's
+      # pinned Python and Bun runtimes selected by build-ci.sh.
+      venv-path: .shared-workflows/.venv
       build-script: tools/scripts/build-ci.sh

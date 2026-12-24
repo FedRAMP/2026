@@ -1,4 +1,5 @@
 ---
+description: "Learn how to read FedRAMP rulesets, subsets, definitions, and individual rules to identify which requirements apply to your organization."
 tags:
   - Federal Agencies
   - Cloud Service Providers

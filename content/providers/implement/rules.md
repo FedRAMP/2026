@@ -1,4 +1,5 @@
 ---
+description: "Learn how cloud providers determine whether a FedRAMP rule applies, interpret its terms, and show how they follow the applicable requirements."
 tags:
   - Cloud Service Providers
   - Guidance
