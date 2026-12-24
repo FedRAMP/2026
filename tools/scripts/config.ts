@@ -331,11 +331,18 @@ export function zensicalBinary(): string {
     if (!expected) throw new Error(`Missing version pin for ${tool}.`);
     if (expected !== actual)
       throw new Error(
-        `Expected ${tool} ${expected}, found ${actual}. Follow README.md#build-locally to refresh the toolchain.`,
+        `Expected ${tool} ${expected}, found ${actual}. ` +
+          (process.env.GITHUB_ACTIONS
+            ? "Check the shared workflow versions against tools/.tool-versions and tools/requirements.in."
+            : "Follow README.md#build-locally to refresh the toolchain."),
       );
+    if (import.meta.main) console.log(`${tool} ${actual}`);
   }
   return path.join(bin, "zensical");
 }
+
+// CI runs this module directly before installing dependencies or syncing rules.
+if (import.meta.main) zensicalBinary();
 
 export function toPosixPath(filePath: string): string {
   return filePath.split(path.sep).join("/");

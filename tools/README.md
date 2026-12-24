@@ -14,7 +14,9 @@ Generated pages are configured in `tools/config.json` and rendered through Handl
 
 Run all project tooling from `tools/`. The repository root does not have a `package.json`.
 
-Follow the [local setup](../README.md#build-locally) to select Python and Bun from `.tool-versions` and install Zensical from the hashed `requirements.txt`. Build and preview check those runtimes against `.tool-versions` and `requirements.in`. The shared Pages workflow sets up its own dependencies separately. The CI script verifies the mise archive before installing the project runtimes.
+Follow the [local setup](../README.md#build-locally) to select Python and Bun from `.tool-versions` and install Zensical from the hashed `requirements.txt`. Run `bun run scripts/config.ts` to print and verify the three installed versions against `.tool-versions` and `requirements.in`. Build and preview run the same check.
+
+In GitHub Actions, the [shared builder](https://github.com/FedRAMP/shared-workflows/blob/v1/.github/workflows/build-zensical-artifact.yml) installs Bun and creates `tools/.venv` from its Python pin and hashed Linux requirements. Both preview and production verify the three versions before syncing rules. They apply `tools/requirements.txt` in that same environment so the Markdown dependencies match local builds. Coordinate version changes with the shared builder so these pins stay aligned.
 
 When updating Bun, keep `packageManager` and `@types/bun` in `package.json` aligned with `.tool-versions`. Refresh both lockfiles with `bun install` and `npm install --package-lock-only --ignore-scripts`. When updating Python or Zensical, regenerate the dependency hashes from `tools/` with the selected Python on your path.
 

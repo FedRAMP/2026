@@ -14,7 +14,7 @@ The site publishes Markdown for the narrative pages and Latest Rules. The [full 
 
 ## Build locally
 
-Use [mise](https://mise.jdx.dev/getting-started.html) to install the Python and Bun versions in [tools/.tool-versions](tools/.tool-versions). The site and CI use the same hash-verified [Zensical dependencies](tools/requirements.txt).
+Use [mise](https://mise.jdx.dev/getting-started.html) to install the Python and Bun versions in [tools/.tool-versions](tools/.tool-versions). GitHub Actions verifies that the [shared builder](https://github.com/FedRAMP/shared-workflows/blob/v1/.github/workflows/build-zensical-artifact.yml) supplies the same Python, Bun, and Zensical versions. Both builds use the [hashed dependencies](tools/requirements.txt).
 
 ```sh
 git clone --recurse-submodules https://github.com/FedRAMP/2026.git

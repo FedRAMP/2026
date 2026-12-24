@@ -4,38 +4,15 @@ set -euo pipefail
 # Resolve tools/ regardless of the caller's working directory.
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-echo "::group::Select project runtimes"
-# The reusable workflow doesn't accept Python or Bun versions. Use the same
-# tools/.tool-versions as local development on its Ubuntu x64 runner.
-if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
-  mise_dir="$(mktemp -d "${RUNNER_TEMP}/cr26-mise.XXXXXX")"
-  mise_version=2026.12.16
-  mise_sha256=93ceecf987ea3d09a4fc609ffca05e1d9ec2e368f2e6615c85003d9cb1bdc041
-  curl -fsSL --retry 3 -o "$mise_dir/mise.tar.gz" \
-    "https://github.com/jdx/mise/releases/download/v${mise_version}/mise-v${mise_version}-linux-x64.tar.gz"
-  printf '%s  %s\n' "$mise_sha256" "$mise_dir/mise.tar.gz" | sha256sum --check -
-  tar -xzf "$mise_dir/mise.tar.gz" -C "$mise_dir" mise/bin/mise
-  export PATH="$mise_dir/mise/bin:$PATH"
-fi
-mise install
-bun_dir="$(mise where bun)"
-python_dir="$(mise where python)"
-export PATH="$bun_dir/bin:$python_dir/bin:$PATH"
-python --version
-bun --version
+echo "::group::Verify shared build tools"
+# Both the preview and production workflows supply Bun and tools/.venv.
+bun run scripts/config.ts
 echo "::endgroup::"
 
 echo "::group::Install site build dependencies"
-if [[ -n "${GITHUB_PATH:-}" ]]; then
-  # The production importer can pre-create tools/.venv with its own Python.
-  # Rebuild it on the runner and record the project tools in archive metadata.
-  python -m venv --clear .venv
-  printf '%s\n' "$bun_dir/bin" "$PWD/.venv/bin" >> "$GITHUB_PATH"
-else
-  python -m venv .venv
-fi
+# Reuse the shared environment and align Markdown dependencies with local builds.
 .venv/bin/python -m pip install --require-hashes -r requirements.txt
-.venv/bin/zensical --version
+.venv/bin/python -m pip check
 bun install --frozen-lockfile
 echo "::endgroup::"
 

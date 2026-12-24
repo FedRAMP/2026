@@ -19,8 +19,7 @@ jobs:
       # Pages hosts the preview. The production importer builds with this disabled.
       preview-urls: true
       deploy: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+      use-bun: true
       submodules: true
-      # Keep the shared runner's dependencies separate from the project's
-      # pinned Python and Bun runtimes selected by build-ci.sh.
-      venv-path: .shared-workflows/.venv
+      venv-path: tools/.venv
       build-script: tools/scripts/build-ci.sh
