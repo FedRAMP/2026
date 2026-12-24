@@ -418,7 +418,6 @@ nav = [
       ]}
 
   ] },
-  { "--> return to FedRAMP.gov" = "https://fedramp.gov" },
 ]
 
 site_name = "FedRAMP Consolidated Rules for 2026"
@@ -442,7 +441,7 @@ extra_javascript = [
 [project.extra]
 # Preview builds change site_url. Keep absolute links in Markdown exports on the selected site.
 published_url = "https://www.fedramp.gov/2026/"
-dark_logo = "assets/fr-only-logo-white.png"
+#dark_logo = "assets/fr-only-logo-white.png"
 # Keep this control-family list collapsible while other reference groups stay open.
 collapsible_navigation_indexes = ["reference/controls/"]
 # Start nested groups open inside each provider class, while the class stays collapsible.
@@ -496,7 +495,7 @@ Historical = "historical"
 
 [project.theme]
 custom_dir = "overrides"
-logo = "assets/fr-only-logo-black.png"
+#logo = "assets/fr-only-logo-black.png"
 favicon = "assets/favicon.svg"
 language = "en"
 features = [
