@@ -1,9 +1,18 @@
 {% extends "base.html" %}
 
+{% block extrahead %}
+  {{ super() }}
+  {% if page.meta and page.meta.json_manifest %}
+    <link rel="alternate" type="application/json" href="{{ page.meta.json_manifest | url }}">
+  {% endif %}
+{% endblock %}
+
 {% block content %}
   {# Keep CR26 links and download examples on the host selected for this build. #}
   {% set published = config.extra.published_url %}
-  {{ super() | replace('href="' ~ published, 'href="' ~ config.site_url)
+  {# Zensical resolves .md links to directories. Explicit Markdown links open the export. #}
+  {{ super() | replace('/" type="text/markdown"', '/index.md" type="text/markdown"')
+             | replace('href="' ~ published, 'href="' ~ config.site_url)
              | replace(published ~ 'sources/latest/', config.site_url ~ 'sources/latest/') | safe }}
 {% endblock %}
 

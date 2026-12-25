@@ -10,7 +10,11 @@ function downloadFile(filename: string, contents: string) {
   const bytes = Buffer.byteLength(contents, "utf8");
   const approx_tokens = tokenizer.encode_ordinary(contents).length;
   const sha256 = createHash("sha256").update(contents).digest("hex");
-  const details = `(${bytes.toLocaleString("en-US")} bytes, ~${approx_tokens.toLocaleString("en-US")} tokens)`;
+  const size = (bytes / 1024).toLocaleString("en-US", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+  const details = `(${size} KiB, ~${Math.round(approx_tokens / 1000)}k tokens)`;
   return { filename, contents, details, bytes, approx_tokens, sha256 };
 }
 

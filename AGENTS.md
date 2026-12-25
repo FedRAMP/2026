@@ -31,6 +31,7 @@ For a provider question, download the JSON for the certification type and class 
 
 - Do not modify `content/` without explicit user permission. If a task appears to require a manual content edit, stop and ask.
 - Scripts must not write to `content/`. Generated Markdown belongs in `src/`.
+- Every Markdown page in `src/`, whether copied from `content/` or generated, should have a purpose and a place in `zensical.toml` navigation. The unlinked Markdown warning excludes `llmstxt` exports in `html/`. Investigate whether a page is needed or a link was missed before changing either. Never create a page or navigation entry solely to clear a warning.
 - Do not hand-edit `src/` or `html/`. Change the relevant source, configuration, template, or script and rebuild.
 - Generated mappings must not shadow files copied from `content/`; the generator should fail on a collision.
 - Preserve unrelated user changes in a dirty worktree.

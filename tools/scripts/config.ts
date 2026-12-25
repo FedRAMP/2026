@@ -30,7 +30,6 @@ export interface ToolPathsConfig {
   rulesFile: string;
   oscalCatalogFile: string;
   template: string;
-  downloadIndexTemplate: string;
   partials: string;
   zensicalConfig: string;
 }

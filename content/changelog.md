@@ -21,7 +21,7 @@ This update makes major changes to the visual structure of this page and incorpo
 
 **Content Changes**
 
-- The [Source Data](sources/index.md) page is now a top level navigation item that contains instructions for SI agents. Point them at [https://fedramp.gov/2026/sources](https://fedramp.gov/2026/sources) and tell them to follow the instructions to learn about FedRAMP CR26.
+- The [Source Data](sources/index.md) page is now a top level navigation item that contains instructions for SI agents. Point them at [https://fedramp.gov/2026/sources](sources/index.md) and tell them to follow the instructions to learn about FedRAMP CR26.
 - The [Latest Rules](sources/rules.md) now contains downloadable profile-specific machine-readable rules files. Folks should use these files instead of the human-readable site when working heavily with CR26.
 - The [FedRAMP](responsibilities/index.md) section is now collapsed into the [Overview](index.md) section of the site.
 - Cloud Service Providers can now find profile-specific human-readable rules in their [20x](providers/20x/index.md) or [Rev5](providers/rev5/index.md) sections. These include links to the profile-specific machine-readable rules files.
@@ -161,7 +161,7 @@ This update applies some changes described in the 2026.06.25.01 release that wer
 
 **Content Updates**
 
-- [Choosing a Certification Path](https://fedramp.gov/2026/providers/start/path/): Combined the separate Lost Sponsor and Ready Conversion sections
+- [Choosing a Certification Path](providers/start/path.md): Combined the separate Lost Sponsor and Ready Conversion sections
   into a single Lost Sponsor/Ready Conversion pipeline description and clarified the eligibility criteria for applicants.
 
 ## July 2, 2026
@@ -193,7 +193,7 @@ This update contains minor enhancements and fixes to make the content more accur
 **Content Updates**
 
 - Added tooltips to the PAIN timeframe table column headers in `VDR-TFR-PVR`, `IEC-CSO-IIR`, `IEC-CSO-OIR`, and `IEC-CSO-FIR`. Hovering over `PAIN`, `LEV + IRV`, `LEV + NIRV`, or `NLEV` now shows the full acronym expansion.
-- [Choosing a Certification Path](https://fedramp.gov/2026/providers/start/path/): Fixed two instances of "Ready Conversation" to "Ready Conversion" — one in the introductory eligibility description and one in the FedRAMP help form link label.
+- [Choosing a Certification Path](providers/start/path.md): Fixed two instances of "Ready Conversation" to "Ready Conversion" — one in the introductory eligibility description and one in the FedRAMP help form link label.
 
 ## June 25, 2026
 
@@ -215,6 +215,6 @@ inaccurate content in places.
 
 **Content Updates**
 
-- Updated [Choosing a Certification Path](https://fedramp.gov/2026/providers/start/path/) with direct FedRAMP help forms for Ready Conversion and Lost Sponsor eligibility confirmation.
-- Fixed the [Getting Support](https://fedramp.gov/2026/support/) Source Data link so readers stay within the Consolidated Rules site.
-- Corrected [Important Dates](https://fedramp.gov/2026/timeline/) to direct providers from FedRAMP Ready toward FedRAMP 20x Class A Certification and clarify that the August 3, 2026 Class A pipeline opens for FedRAMP 20x applications.
+- Updated [Choosing a Certification Path](providers/start/path.md) with direct FedRAMP help forms for Ready Conversion and Lost Sponsor eligibility confirmation.
+- Fixed the [Getting Support](support.md) Source Data link so readers stay within the Consolidated Rules site.
+- Corrected [Important Dates](timeline.md) to direct providers from FedRAMP Ready toward FedRAMP 20x Class A Certification and clarify that the August 3, 2026 Class A pipeline opens for FedRAMP 20x applications.

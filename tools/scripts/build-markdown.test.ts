@@ -9,6 +9,7 @@ import {
   expectedOutputPaths,
   assertManualCopy,
   assertManualHtml,
+  mainHtml,
 } from "./test-support/source-contract";
 import Handlebars from "handlebars";
 import { assertLlmExports } from "./test-support/llm-exports";
@@ -78,7 +79,7 @@ function printUnlinkedMarkdownWarnings(): void {
   console.warn(
     [
       "",
-      `${WARNING_ORANGE}${WARNING_MARK} Markdown files exist in src/ after bun run build but are not linked in zensical.toml:${WARNING_RESET}`,
+      `${WARNING_ORANGE}${WARNING_MARK} Review Markdown pages in src/ missing from zensical.toml navigation${WARNING_RESET}`,
       "",
       ...unlinkedMarkdownWarningPaths.map(
         (relativePath) =>
@@ -2324,6 +2325,7 @@ describe("build pipeline", () => {
       "`[example](a.md){ data-preview }`\n\n```\n:lucide-book:{ .lg }\n```";
     const body = [
       ":lucide-book:{ .lg }[Guide](a.md){ data-preview }",
+      '[Markdown](a.md){ type="text/markdown" }',
       ":material-star-box-outline:{ .lg }:lucide-circle-dollar-sign:{ .lg }",
       "[Index](https://published.test/docs/rules/index.md#downloads) [Other](https://published.test/other/)",
       code,
@@ -2331,7 +2333,8 @@ describe("build pipeline", () => {
     expect(
       narrativeMarkdown(body, source, new URL("guide/", source), site),
     ).toBe(
-      "[Guide](https://example.test/docs/a/)\n★$\n" +
+      "[Guide](https://example.test/docs/a/)\n" +
+        "[Markdown](https://example.test/docs/a/index.md)\n★$\n" +
         "[Index](https://example.test/docs/rules/index.md#downloads) [Other](https://published.test/other/)\n" +
         code,
     );
@@ -2398,7 +2401,6 @@ describe("build pipeline", () => {
     const expectedArtifacts = collectArtifacts(rules, config);
     const expectedGeneratedFiles = await expectedOutputPaths();
     const srcPath = resolveToolPath(config.paths.src);
-    const contentPath = resolveToolPath(config.paths.content);
     const htmlPath = resolveToolPath(config.paths.html);
 
     const { stdout } = await runCommandWithSpinner(
@@ -2417,20 +2419,20 @@ describe("build pipeline", () => {
     const rulesExport = path.relative(htmlPath, path.join(pageDir, "index.md"));
     const downloadPage = await readFile(path.join(pageDir, "index.html"), "utf8");
     const sourceDir = path.join(srcPath, "sources/latest");
-    const downloads = (await listRelativeFiles(sourceDir)).filter(
-      (name) => name.endsWith(".json") && name !== "manifest.json",
-    );
-    expect(downloads.length).toBeGreaterThan(0);
-    const linkedFiles = [...downloadPage.matchAll(/href="([^"]+\.json)"/g)]
+    const downloads = await listRelativeFiles(sourceDir);
+    expect(downloads).toContain("manifest.json");
+    expect(downloads.filter((name) => !name.endsWith(".json"))).toEqual([]);
+    const downloadBody = mainHtml(downloadPage);
+    const linkedFiles = [...downloadBody.matchAll(/href="([^"]+\.json)"/g)]
       .map(([, href]) => path.resolve(pageDir, href!));
     const downloadsDir = path.join(htmlPath, "sources/latest");
+    expect((await listRelativeFiles(downloadsDir)).sort()).toEqual(downloads.sort());
+    const manifestHref = path.relative(pageDir, path.join(downloadsDir, "manifest.json"));
+    expect(downloadPage).toContain(`<link rel="alternate" type="application/json" href="${manifestHref}">`);
     const release = `${rules.info!.meta!.baseline}.v${rules.info!.version}`;
     const schema = path.join(htmlPath, "sources", release, path.basename(RULES_SCHEMA_FILE));
     expect(linkedFiles.sort()).toEqual([schema, ...downloads.map(name => path.join(downloadsDir, name))].sort());
-    const listing = await readFile(path.join(downloadsDir, "index.html"), "utf8");
-    const listedFiles = [...listing.matchAll(/<a href="([^"]+\.json)"/g)].map(([, href]) => href);
-    expect(listedFiles.sort()).toEqual([...downloads, "manifest.json"].sort());
-    for (const name of [...downloads, "manifest.json"]) {
+    for (const name of downloads) {
       expect(await readFile(path.join(downloadsDir, name))).toEqual(await readFile(path.join(sourceDir, name)));
     }
 
@@ -2454,12 +2456,28 @@ describe("build pipeline", () => {
     expect(manifest.files).toEqual(expectedGeneratedFiles);
 
     const { content } = await sources();
-    await assertLlmExports(await listRelativeFiles(htmlPath), rulesIndex);
+    const outputFiles = await listRelativeFiles(htmlPath);
+    await assertLlmExports(outputFiles, rulesIndex);
     const zensicalConfig = await readFile(resolveToolPath(config.paths.zensicalConfig), "utf8");
-    const { site_url: site, extra: { published_url: published } } = parseToml(zensicalConfig).project as {
+    const {
+      site_url: site,
+      extra_javascript,
+      extra: { published_url: published, analytics },
+    } = parseToml(zensicalConfig).project as {
       site_url: string;
-      extra: { published_url: string };
+      extra_javascript: string[];
+      extra: { published_url: string; analytics: { property: string } };
     };
+    const dap = extra_javascript.find((url) => url.endsWith("/dap.js"));
+    expect(dap).toBeDefined();
+    expect(analytics.property).toStartWith("G-");
+    for (const file of outputFiles.filter((name) => name.endsWith(".html"))) {
+      const html = await readFile(path.join(htmlPath, file), "utf8");
+      const scripts = html.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi) ?? [];
+      expect(scripts.some((script) => script.includes(`src="${dap}"`)), `${file} DAP`).toBeTrue();
+      expect(scripts.some((script) => script.includes(analytics.property)), `${file} GA4`).toBeTrue();
+    }
+
     const markdown = await readFile(path.join(htmlPath, rulesExport), "utf8");
     const urls = [...markdown.matchAll(/\]\(<([^>]+\.json)>\)/g)].map(([, url]) => url);
     expect(urls.sort()).toEqual(linkedFiles.map((file) => site + path.relative(htmlPath, file)).sort());
@@ -2476,13 +2494,19 @@ describe("build pipeline", () => {
     );
     for (const dataset of [latest.consolidated, latest.definitions, ...Object.values(latest.profiles)]) {
       for (const { url, bytes, approx_tokens } of [dataset.formatted, dataset.minified]) {
-        expect(markdown).toContain(`(<${url}>) (${bytes.toLocaleString("en-US")} bytes, \\~${approx_tokens.toLocaleString("en-US")} tokens)`);
+        const size = (bytes / 1024).toLocaleString("en-US", {
+          minimumFractionDigits: 1,
+          maximumFractionDigits: 1,
+        });
+        const tokens = Math.round(approx_tokens / 1000);
+        expect(markdown).toContain(`(<${url}>) (${size} KiB, \\~${tokens}k tokens)`);
+        expect(downloadBody).toContain(` (${size} KiB, ~${tokens}k tokens)`);
       }
     }
     expect(await readFile(path.join(htmlPath, "sources/index.html"), "utf8")).toContain('id="agents"');
-    const copies = await readTree(srcPath);
+    const srcFiles = await readTree(srcPath);
     for (const [filename, source] of content) {
-      assertManualCopy(source, copies.get(filename), filename);
+      assertManualCopy(source, srcFiles.get(filename), filename);
       if (filename.endsWith(".md")) {
         // Preview links and download commands target the preview build. The
         // copied Markdown above must still match the checked-in bytes.
@@ -2503,15 +2527,11 @@ describe("build pipeline", () => {
     const linkedMarkdownPaths = new Set(
       markdownPathsInZensicalConfig(zensicalConfig),
     );
-    const srcMarkdownPaths = (await listRelativeFiles(srcPath))
-      .filter((relativePath) => relativePath.endsWith(".md"))
+    // src/ includes copied and generated pages. llmstxt writes its mirrors to html/.
+    unlinkedMarkdownWarningPaths = [...srcFiles.keys()]
+      .filter((name) => name.endsWith(".md") && !linkedMarkdownPaths.has(name))
       .sort();
     zensicalTagWarnings = await findZensicalTagWarnings(srcPath);
-    const unlinkedMarkdownPaths = srcMarkdownPaths.filter(
-      (relativePath) => !linkedMarkdownPaths.has(relativePath),
-    );
-
-    unlinkedMarkdownWarningPaths = unlinkedMarkdownPaths;
 
     for (const relativePath of linkedMarkdownPaths) {
       await access(path.join(srcPath, relativePath));

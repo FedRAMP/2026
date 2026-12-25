@@ -2,7 +2,6 @@ import { exportProfile, publishedProviderClasses } from "./profile-export";
 import { existsSync } from "node:fs";
 import { readFile, readdir, unlink } from "node:fs/promises";
 import path from "node:path";
-import Handlebars from "handlebars";
 import { parse as parseToml } from "smol-toml";
 import { downloadCells, manifestDownloads, providerDownload, providerTable, ruleDownloads, type ProviderDownload } from "./rule-downloads";
 import {
@@ -187,10 +186,8 @@ export async function buildSources(config: ToolConfig) {
   const schema = "fedramp-consolidated-rules.schema.json";
   const schemaPath = `sources/${releaseName}/${schema}`;
   files.set(schemaPath, await readFile(path.join(path.dirname(rulesPath), "schemas", schema), "utf8"));
-  const filenames: string[] = [];
   function publish(downloads: ReturnType<typeof ruleDownloads>) {
     for (const [format, file] of Object.entries(downloads)) {
-      filenames.push(file.filename);
       files.set(`${latestDirectory}/${file.filename}`, file.contents);
       const stem = downloads.formatted.filename.slice(0, -".json".length);
       const suffix = format === "minified" ? "-min" : "";
@@ -223,9 +220,11 @@ export async function buildSources(config: ToolConfig) {
       `${type}-${className}`.toLowerCase(), manifestDownloads(downloads, directory),
     ])),
   };
+  const manifestPath = `${latestDirectory}/manifest.json`;
   const index = [
     "---",
     `description: "Download FedRAMP Consolidated Rules for 2026 (${releaseName}) in JSON, including provider profiles, definitions, the schema, and release notes."`,
+    `json_manifest: ${manifestPath}`,
     "picto:",
     "  source: machine",
     "---",
@@ -241,6 +240,8 @@ export async function buildSources(config: ToolConfig) {
     "[Changes in this release](#changes-in-this-release) are listed below.",
     "",
     "## Complete Rules and Definitions",
+    "",
+    `See the [JSON manifest](${path.posix.relative(path.posix.dirname(page), manifestPath)}) for file sizes, token counts, and SHA-256 checksums.`,
     "",
     "| Dataset | Formatted | Minified |",
     "| --- | --- | --- |",
@@ -261,11 +262,7 @@ export async function buildSources(config: ToolConfig) {
     "",
   ];
   files.set(page, index.join("\n"));
-  const renderDirectory = Handlebars.compile(
-    await readFile(resolveToolPath(config.paths.downloadIndexTemplate), "utf8"),
-  );
-  files.set(`${latestDirectory}/index.html`, renderDirectory({ ...manifest, files: filenames }));
-  files.set(`${latestDirectory}/manifest.json`, JSON.stringify(manifest, null, 2) + "\n");
+  files.set(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
 
   const output = resolveToolPath(config.paths.src);
   const manual = resolveToolPath(config.paths.content);
@@ -280,7 +277,7 @@ export async function buildSources(config: ToolConfig) {
   for (const name of await readdir(path.join(output, latestDirectory))) {
     if (
       !files.has(`${latestDirectory}/${name}`) &&
-      ownedDownload.test(name) &&
+      (name === "index.html" || name === "index.md" || ownedDownload.test(name)) &&
       !existsSync(path.join(manual, latestDirectory, name))
     )
       await unlink(path.join(output, latestDirectory, name));

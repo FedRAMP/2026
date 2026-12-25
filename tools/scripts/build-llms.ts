@@ -60,10 +60,10 @@ export function narrativeMarkdown(
           index % 2
             ? part
             : cleanMarkup(part).replace(
-                /\]\((<?)([^\s)<>]+)(>?)/g,
-                (match, open, target, close) => {
+                /\]\((<?)([^\s)<>]+)(>?)(\)\{ type="text\/markdown" \})?/g,
+                (match, open, target, close, markdownExport) => {
                   if (target.startsWith(site.published))
-                    return `](${open}${site.current}${target.slice(site.published.length)}${close}`;
+                    return match.replace(site.published, site.current);
                   if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(target))
                     return match;
                   const doc = new URL(
@@ -71,6 +71,10 @@ export function narrativeMarkdown(
                     /^[?#]/.test(target) ? page : source,
                   );
                   const url = /\.md$/.test(doc.pathname) ? pageUrl(doc) : doc;
+                  if (markdownExport) {
+                    url.pathname += "index.md";
+                    return `](${open}${url.href}${close})`;
+                  }
                   return `](${open}${url.href}${close}`;
                 },
               ),

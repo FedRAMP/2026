@@ -28,7 +28,7 @@ If you want to get more directly involved behind the scenes and monitor developm
 
 ### Choose a rules download
 
-Open the [Latest Rules Markdown index](https://www.fedramp.gov/2026/sources/rules/index.md) or the [JSON manifest](https://www.fedramp.gov/2026/sources/latest/manifest.json). The manifest includes the release, schema URL, file sizes, approximate token counts, and SHA-256 checksums. Identify the affected party, certification type, class, path, and date relevant to the question.
+Open the [Latest Rules Markdown index](rules.md){ type="text/markdown" } or the [JSON manifest](latest/manifest.json). The manifest includes the release, schema URL, file sizes, approximate token counts, and SHA-256 checksums. Identify the affected party, certification type, class, path, and date relevant to the question.
 
 Auto-generated rule, KSI, definition, and Rev5 control pages do not publish Markdown mirrors; use the JSON files listed in `manifest.json` or `sources/rules/index.md` instead.
 
@@ -55,7 +55,7 @@ Read the statement, force, audience, conditions, and supporting information toge
 
 ### Read the Narrative Guidance
 
-Use the [page index](https://www.fedramp.gov/2026/llms.txt) to find a page, or search the [full narrative text](https://www.fedramp.gov/2026/llms-full.txt). Each full-text entry identifies the source file, title, and published page URL.
+Use the [page index](../llms.txt) to find a page, or search the [full narrative text](../llms-full.txt). Each full-text entry identifies the source file, title, and published page URL.
 
 Use narrative pages to explain the process and JSON records to establish obligations. For example, cite the [20x provider overview](../providers/20x/index.md) when explaining how a provider selects its class reference, and the profile record above when stating what that provider must do about its inbox. If the sources appear to disagree, identify the page and the versioned rule and describe the difference.
 

@@ -2,6 +2,7 @@ import { expect } from "bun:test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { sources } from "./sources";
+import { mainHtml } from "./source-contract";
 import { resolveToolPath } from "../config";
 
 function exportPath(name: string) {
@@ -19,7 +20,7 @@ function prose(text: string) {
       /:(?:material|fontawesome|lucide|octicons)-[\w-]+:|[★$]+(?=\s*\|)/g,
       "",
     )
-    .replace(/\{\s*(?:data-preview|\.(?:lg|xl|md-button))[^}]*\}/g, "")
+    .replace(/\{\s*(?:data-preview|type="text\/markdown"|\.(?:lg|xl|md-button))[^}]*\}/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -68,12 +69,18 @@ export async function assertLlmExports(output: string[], latest: string) {
 
   const index = await read("llms.txt");
   const guide = await read("sources/index.md");
-  const guideHtml = await read("sources/index.html");
+  const guidePath = "sources/index.html";
+  const guideHtml = await read(guidePath);
+  const guideBody = mainHtml(guideHtml);
+  const manifest = "sources/latest/manifest.json";
+  for (const link of [exportPath(latest), manifest, "llms.txt", "llms-full.txt"]) {
+    const href = path.posix.relative(path.posix.dirname(guidePath), link);
+    expect(guideBody).toContain(`href="${href}"`);
+  }
   const header = index.split(/^## /m)[0]!;
-  for (const link of [exportPath(latest), "sources/latest/manifest.json"]) {
+  for (const link of [exportPath(latest), manifest]) {
     expect(header).toContain(`](${site}${link})`);
     expect(guide).toContain(`](<${site}${link}>)`);
-    expect(guideHtml).toContain(`href="${site}${link}"`);
     expect(corpus).toContain(`](${site}${link})`);
   }
   if (site !== published) {

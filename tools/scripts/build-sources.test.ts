@@ -35,9 +35,9 @@ test("definitions and all provider downloads match the rules CLI", async () => {
       ["consolidated-rules", manifest.consolidated],
       ["definitions", manifest.definitions],
     ]);
-    const names = (await readdir(out)).filter((name) => name !== "manifest.json" && name !== "index.html");
+    const names = (await readdir(out)).filter((name) => name !== "manifest.json");
     const index = await readFile(path.join(temp, "sources/rules.md"), "utf8");
-    for (const name of names.filter((name) => name.endsWith(".json"))) {
+    for (const name of [...names, "manifest.json"]) {
       expect(index).toContain(`](latest/${name})`);
     }
 
@@ -115,6 +115,8 @@ test("regeneration preserves the last successful release on exporter and changel
     );
     await buildSources(config);
     expect(await readFile(path.join(temp, "sources/rules.md"), "utf8")).toContain("- First release");
+    await writeFile(path.join(out, "index.html"), "legacy standalone page");
+    await writeFile(path.join(out, "index.md"), "legacy Markdown page");
     await writeFile(
       path.join(out, "fedramp-20x-class-b-rules-v1-min.json"),
       "{}",
@@ -142,6 +144,7 @@ test("regeneration preserves the last successful release on exporter and changel
     }
     await fixtureExporter(temp);
     await buildSources(config);
+    expect((await readdir(out)).filter((name) => !name.endsWith(".json"))).toEqual([]);
     for (const directory of [out, path.join(temp, "sources/TEST.v01"), path.join(temp, "sources/TEST.v02")])
       expect((await readdir(directory)).filter((name) => name.includes("20x-class-d"))).toEqual([]);
     const nav = await readFile(navigation, "utf8");

@@ -36,7 +36,7 @@ export function markdownText(markdown: string): string {
       markdown
         .replace(/:(?:material|lucide|octicons|fontawesome)-[a-z0-9-]+:/g, "")
         .replace(/\[\^[^\]]+\]/g, "")
-        .replace(/\{[^{}\n]*(?:data-preview|#[a-z]|\.[a-z])[^{}\n]*\}/g, "")
+        .replace(/\{[^{}\n]*(?:data-preview|type="text\/markdown"|#[a-z]|\.[a-z])[^{}\n]*\}/g, "")
         .replace(/^ +/gm, ""),
     ),
   );

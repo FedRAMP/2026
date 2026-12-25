@@ -6,7 +6,6 @@
     "rulesFile": "rules/fedramp-consolidated-rules.json",
     "oscalCatalogFile": "data/NIST_SP-800-53_rev5_catalog.xml",
     "template": "templates/template.hbs",
-    "downloadIndexTemplate": "templates/download-index.hbs",
     "partials": "templates/partials",
     "zensicalConfig": "../zensical.toml"
   },
